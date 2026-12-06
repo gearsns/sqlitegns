@@ -5,8 +5,8 @@
  *
  * 部品の依存の向き（左が先に作られる／右は左の部品を使う）:
  *
- *   context ─ copiedRange ─ viewport ─ inputOverlay ─ renderer ─ changeRunner
- *      ─ dropdownState ─ navigation ─ editor ─ actions ─ clipboard ─ pointer ─ keyboard
+ *   context ─ copiedRange ─ viewport ─ inputOverlay ─ searchModel ─ renderer ─ changeRunner
+ *      ─ dropdownState ─ navigation ─ search ─ editor ─ actions ─ clipboard ─ pointer ─ keyboard
  *
  * 新しい部品を足すときは、依存する部品より後ろで作り、必要なものだけ引数で受け取る。
  */
@@ -27,6 +27,8 @@ import type { CanvasTableGridProps } from "./props";
 import { createRenderer } from "./renderer";
 import { createRowDrag } from "./rowDrag";
 import { createRowDragState } from "./rowDragState";
+import { createSearch } from "./search";
+import { createSearchModel } from "./searchModel";
 import { createViewport } from "./viewport";
 
 export function createGridController(props: CanvasTableGridProps) {
@@ -39,17 +41,19 @@ export function createGridController(props: CanvasTableGridProps) {
     const viewport = createViewport(ctx);
     const overlay = createInputOverlay(ctx, viewport);
     const rowDragState = createRowDragState();
-    const renderer = createRenderer(ctx, { viewport, copied, overlay, rowDragState });
+    const searchModel = createSearchModel(ctx);
+    const renderer = createRenderer(ctx, { viewport, copied, overlay, rowDragState, searchModel });
     const { render, requestRender } = renderer;
     const changes = createChangeRunner(ctx, requestRender);
     const dropdown = createDropdownState(ctx);
     const navigation = createNavigation(ctx, viewport, requestRender);
+    const search = createSearch(ctx, searchModel, { navigation, requestRender });
     const editor = createEditor(ctx, { overlay, dropdown, navigation, changes, requestRender, render });
     const actions = createActions(ctx, { viewport, changes, dropdown, navigation, requestRender });
     const clipboard = createClipboard(ctx, { viewport, changes, copied, requestRender });
     const rowDrag = createRowDrag(ctx, { viewport, actions, changes, dragState: rowDragState, requestRender });
     const pointer = createPointer(ctx, { viewport, overlay, editor, changes, actions, rowDrag, requestRender });
-    const keyboard = createKeyboard(ctx, { editor, actions, navigation, dropdown, copied, changes, rowDrag });
+    const keyboard = createKeyboard(ctx, { editor, actions, navigation, dropdown, copied, changes, rowDrag, search });
 
     // ---------- ライフサイクル ----------
     onMount(() => {
@@ -111,6 +115,7 @@ export function createGridController(props: CanvasTableGridProps) {
         cellRect: viewport.cellRect,
         jumpToCell: navigation.jumpToCell,
         focus: () => els.input.focus(),
+        search: { model: searchModel, ...search },
     };
     props.ref?.(controller);
     return controller;

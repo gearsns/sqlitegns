@@ -21,6 +21,7 @@ import { drawOverlays } from "./drawOverlays";
 import { drawHeaders } from "./drawHeaders";
 import { drawFreezeLines } from "./drawSplitBars";
 import { drawRowDrag } from "./drawRowDrag";
+import { drawSearch, type SearchVisual } from "./drawSearch";
 import type { DrawFrame, GridRenderSource, RowDragVisual } from "./types";
 
 export interface DrawOptions {
@@ -38,6 +39,8 @@ export interface DrawOptions {
   showWhitespace?: boolean;
   /** 行をドラッグしている間の表示（なければ通常の描画） */
   rowDrag?: RowDragVisual | null;
+  /** 検索で一致したセルのハイライト（なければ描かない） */
+  search?: SearchVisual | null;
 }
 
 export function drawGrid(ctx: CanvasRenderingContext2D, store: GridRenderSource, metrics: Metrics, opts: DrawOptions) {
@@ -80,6 +83,7 @@ export function drawGrid(ctx: CanvasRenderingContext2D, store: GridRenderSource,
       showWhitespace: opts.showWhitespace ?? false,
       isolate: opts.cellRenderer !== undefined, // 独自レンダラーだけ、はみ出し・状態の乱れ・例外から守る
     });
+    drawSearch(frame, pane, opts.search); // 文字の上に半透明で重ね、選択枠・アクティブセル枠はその上に描く
     drawOverlays(frame, pane, opts.copiedRange);
     drawRowDrag(frame, pane, opts.rowDrag);
     ctx.restore(); // クリップ解除

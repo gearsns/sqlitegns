@@ -18,6 +18,7 @@ import type { DropdownController } from "./dropdownState";
 import type { Editor } from "./editor";
 import type { Navigation } from "./navigation";
 import type { RowDrag } from "./rowDrag";
+import type { Search } from "./search";
 
 export function createKeyboard(
     ctx: GridContext,
@@ -29,10 +30,11 @@ export function createKeyboard(
         copied: CopiedRange;
         changes: ChangeRunner;
         rowDrag: RowDrag;
+        search: Search;
     }
 ) {
     const { props, store } = ctx;
-    const { editor, actions, navigation, dropdown, copied, changes, rowDrag } = deps;
+    const { editor, actions, navigation, dropdown, copied, changes, rowDrag, search } = deps;
     const { locked } = changes;
     const { moveActive, moveActiveTo } = navigation;
 
@@ -44,7 +46,11 @@ export function createKeyboard(
         const is = (action: GridAction) => matchesAction(e, action, bindings);
 
         if (is("cancelEdit")) {
-            if (rowDrag.isActive() || rowDrag.isPending()) {
+            if (search.isOpen() && !editing && !rowDrag.isActive() && !rowDrag.isPending()) {
+                // 検索バーが開いていれば、Esc でまず閉じる
+                e.preventDefault();
+                search.close();
+            } else if (rowDrag.isActive() || rowDrag.isPending()) {
                 // 行のドラッグ中は、Esc で取り消す（移動しない）
                 e.preventDefault();
                 rowDrag.cancel();
@@ -58,6 +64,21 @@ export function createKeyboard(
         }
 
         if (editor.isComposing()) return; // IME変換中はナビゲーションキーを奪わない
+
+        // 検索（編集中は奪わない。セル内の文字列を探す操作ではなく、表全体を探す操作なので）
+        if (!editing && search.enabled()) {
+            if (is("find")) {
+                e.preventDefault();
+                search.openBar();
+                return;
+            }
+            if (is("findNext") || is("findPrev")) {
+                e.preventDefault();
+                if (!search.isOpen()) search.openBar();
+                else search.step(is("findNext") ? 1 : -1);
+                return;
+            }
+        }
 
         // 日付・時刻の挿入（編集中かどうかに関わらず使える。編集中はカーソル位置に挿入する）
         if (is("insertTime")) {

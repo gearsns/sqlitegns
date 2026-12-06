@@ -17,4 +17,7 @@ export const defaultTheme: GridTheme = {
   splitBarColor: "#b8c0cc",
   frozenBorderColor: "#8c96a3",
   whitespaceColor: "#aab1b9",
+  searchMatchFill: "rgba(255, 213, 0, 0.38)",
+  searchCurrentFill: "rgba(255, 140, 0, 0.45)",
+  searchCurrentBorderColor: "#e8590c",
 };

@@ -121,3 +121,65 @@ export function dropdownItemStyle(theme: GridTheme, highlighted: boolean): JSX.C
     "overflow-x": "hidden"
   };
 }
+
+/** 検索バー（グリッドの右上に重ねる）のスタイル */
+export function findBarStyle(theme: GridTheme): JSX.CSSProperties {
+  return {
+    position: "absolute",
+    top: "6px",
+    // 縦スクロールバー(12px)に重ならないようにする
+    right: "20px",
+    "z-index": "6",
+    display: "flex",
+    "align-items": "center",
+    gap: "4px",
+    padding: "4px 6px",
+    background: "#ffffff",
+    color: theme.textColor,
+    border: `1px solid ${theme.gridLineColor}`,
+    "border-radius": "6px",
+    "box-shadow": "0 4px 14px rgba(0, 0, 0, 0.2)",
+    "font-family": theme.fontFamily,
+    "font-size": "12px",
+    "max-width": "calc(100% - 28px)",
+    "box-sizing": "border-box",
+  };
+}
+
+/** 検索バーの入力欄。invalid は正規表現が不正なとき */
+export function findInputStyle(theme: GridTheme, invalid: boolean): JSX.CSSProperties {
+  return {
+    width: "180px",
+    "min-width": "60px",
+    padding: "3px 6px",
+    color: theme.textColor,
+    background: "#ffffff",
+    border: `1px solid ${invalid ? "#cf222e" : theme.gridLineColor}`,
+    "border-radius": "4px",
+    outline: invalid ? "1px solid #cf222e" : "none",
+    "font-family": theme.fontFamily,
+    "font-size": "13px",
+  };
+}
+
+/** 検索バーのボタン。on はオプション（Aa / .*）がオンのとき */
+export function findButtonStyle(theme: GridTheme, on = false): JSX.CSSProperties {
+  return {
+    padding: "2px 7px",
+    font: "inherit",
+    color: theme.textColor,
+    background: on ? theme.headerActiveBackground : "#ffffff",
+    border: `1px solid ${on ? theme.activeCellBorderColor : theme.gridLineColor}`,
+    "border-radius": "4px",
+    cursor: "pointer",
+    "line-height": "1.4",
+  };
+}
+
+/** 「3 / 12」の件数表示 */
+export const findCountStyle: JSX.CSSProperties = {
+  "min-width": "64px",
+  "text-align": "center",
+  color: "#6b7280",
+  "white-space": "nowrap",
+};

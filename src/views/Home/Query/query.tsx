@@ -1,5 +1,9 @@
 import { createSignal, For, Match, onCleanup, onMount, Switch } from 'solid-js';
-import { CanvasTableGrid, type CellValue } from '../../../components/CanvasTableGrid';
+import {
+  CanvasTableGrid,
+  type CellValue,
+  type GridController,
+} from '../../../components/CanvasTableGrid';
 import {
   SqlEditor,
   insertAroundSelection,
@@ -235,8 +239,16 @@ const Divider = (props: { children?: string }) => (
   <div class="ui-divider-h">{props.children ? <span>{props.children}</span> : null}</div>
 );
 
+// 検索バーを開いている間の、結果表の最低の高さ(px)
+const MIN_GRID_HEIGHT_WHILE_SEARCHING = 130;
+
 /** SELECT の結果表。表示専用（読み取り専用）で、行数が少なければ表の高さを縮める */
-function ResultGrid(props: { columns: string[]; data: CellValue[][]; maxHeight: number }) {
+function ResultGrid(props: {
+  columns: string[];
+  data: CellValue[][];
+  maxHeight: number;
+  gridRef?: (controller: GridController) => void;
+}) {
   const columnCount = props.columns.length;
   const hasNoRows = props.data.length === 0;
 
@@ -246,7 +258,12 @@ function ResultGrid(props: { columns: string[]; data: CellValue[][]; maxHeight: 
 
   // 行数ぶんの高さ（ヘッダー行 + スクロールバー + 枠線 2px）
   const heightToFitAllRows = GRID_ROW_HEIGHT * (rowCount + 1) + GRID_SCROLLBAR + 2;
-  const gridHeight = Math.min(props.maxHeight, heightToFitAllRows);
+
+  // 検索バーは表の右上に重なるので、開いている間は小さい表でもデータ行が隠れきらない高さを確保する
+  const [gridController, setGridController] = createSignal<GridController>();
+  const isSearchOpen = () => gridController()?.search.model.open() ?? false;
+  const gridHeight = () =>
+    Math.min(props.maxHeight, Math.max(heightToFitAllRows, isSearchOpen() ? MIN_GRID_HEIGHT_WHILE_SEARCHING : 0));
 
   return (
     <CanvasTableGrid
@@ -261,14 +278,21 @@ function ResultGrid(props: { columns: string[]; data: CellValue[][]; maxHeight: 
         headerWidth: rowHeaderWidth(rowCount),
       }}
       readOnly
+      ref={controller => {
+        setGridController(controller);
+        props.gridRef?.(controller);
+      }}
       theme={GRID_THEME}
-      style={{ height: `${gridHeight}px`, 'min-height': '0' }}
+      style={{ height: `${gridHeight()}px`, 'min-height': '0' }}
     />
   );
 }
 
 /** 実行結果 1 件ぶんの表示 */
 function QueryResultView(props: { result: QueryResult; gridMaxHeight: number }) {
+  // 結果表の検索バーをツールバーのボタンから開くため、表のコントローラーを預かる
+  let grid: GridController | undefined;
+
   return (
     <div class="query-result">
       <Switch>
@@ -305,11 +329,20 @@ function QueryResultView(props: { result: QueryResult; gridMaxHeight: number }) 
                   <Icon name="download" />
                   Excel
                 </button>
+                <button
+                  class="ui-btn ui-btn-ghost"
+                  title="結果を検索 (表を選択して Ctrl+F)"
+                  onClick={() => grid?.search.openBar()}
+                >
+                  <Icon name="search" />
+                  検索
+                </button>
               </div>
               <ResultGrid
                 columns={table().columns}
                 data={table().data}
                 maxHeight={props.gridMaxHeight}
+                gridRef={controller => (grid = controller)}
               />
             </>
           )}

@@ -30,7 +30,10 @@ export type GridAction =
   | "commitTab"
   | "cancelEdit"
   | "treeExpand"
-  | "treeCollapse";
+  | "treeCollapse"
+  | "find"
+  | "findNext"
+  | "findPrev";
 
 export interface KeyBinding {
   /** KeyboardEvent.key の値（大文字小文字は区別しない） */
@@ -74,6 +77,10 @@ export const defaultKeyBindings: Record<GridAction, KeyBinding[]> = {
   // ツリーグリッドのみ。通常の矢印キーでセル移動するため、Alt を必須にして区別する
   treeExpand: [{ key: "ArrowRight", alt: true }],
   treeCollapse: [{ key: "ArrowLeft", alt: true }],
+  // 検索（Ctrl+F で検索バーを開く。F3 / Shift+F3 で次・前の一致へ）
+  find: [{ key: "f", mod: true, shift: false }],
+  findNext: [{ key: "F3", shift: false }],
+  findPrev: [{ key: "F3", shift: true }],
 };
 
 /** 判定に必要な最小限のキーイベント情報（実際の KeyboardEvent からも、テスト用の素のオブジェクトからも渡せる） */

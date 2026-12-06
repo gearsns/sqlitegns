@@ -6,6 +6,7 @@ import type { Component } from "solid-js";
 import { createGridController } from "./controller";
 import type { CanvasTableGridProps } from "./controller";
 import { DropdownList } from "./components/DropdownList";
+import { FindBar } from "./components/FindBar";
 import { rootStyle, canvasStyle, inputBaseStyle } from "./styles";
 
 export type { CanvasTableGridProps, OnChangeHelpers, CellChange, CellDoubleClickInfo } from "./controller";
@@ -38,6 +39,7 @@ export const CanvasTableGrid: Component<CanvasTableGridProps> = (props) => {
                 onBlur={ctrl.handleBlur}
             />
             <DropdownList ctrl={ctrl} rootEl={() => rootEl} />
+            <FindBar ctrl={ctrl} />
         </div>
     );
 };

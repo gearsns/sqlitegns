@@ -224,6 +224,11 @@ export interface GridTheme {
     frozenBorderColor?: string;
     /** 空白の可視化: タブの矢印・全角スペースの破線の色 */
     whitespaceColor?: string;
+    /** 検索: 一致したセルの塗り色（省略時は既定色） */
+    searchMatchFill?: string;
+    /** 検索: 現在の一致セルの塗り色と枠の色（省略時は既定色） */
+    searchCurrentFill?: string;
+    searchCurrentBorderColor?: string;
 }
 
 /** ドロップダウンの選択肢。label省略時は value の文字列表現を表示に使う */

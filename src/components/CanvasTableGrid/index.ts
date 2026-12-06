@@ -1,5 +1,6 @@
 export { CanvasTableGrid, default } from "./CanvasTableGrid";
 export type { CanvasTableGridProps, OnChangeHelpers, CellChange, CellDoubleClickInfo } from "./CanvasTableGrid";
+export type { GridController } from "./controller";
 export { createGridStore } from "./store/createGridStore";
 export type { GridStore, EditToken, CellEdit } from "./store/createGridStore";
 export { flattenTree } from "./lib/tree";

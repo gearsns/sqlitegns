@@ -13,14 +13,15 @@ import type { GridContext } from "./context";
 import type { CopiedRange } from "./copiedRange";
 import type { InputOverlay } from "./inputOverlay";
 import type { RowDragState } from "./rowDragState";
+import type { SearchModel } from "./searchModel";
 import type { Viewport } from "./viewport";
 
 export function createRenderer(
     ctx: GridContext,
-    deps: { viewport: Viewport; copied: CopiedRange; overlay: InputOverlay; rowDragState: RowDragState }
+    deps: { viewport: Viewport; copied: CopiedRange; overlay: InputOverlay; rowDragState: RowDragState; searchModel: SearchModel }
 ) {
     const { props, store, theme, els } = ctx;
-    const { viewport, copied, overlay, rowDragState } = deps;
+    const { viewport, copied, overlay, rowDragState, searchModel } = deps;
     // devicePixelRatio は、ブラウザのズームや別モニタへの移動で変わる。signal にして、変わったら canvas を作り直す
     const [dpr, setDpr] = createSignal(window.devicePixelRatio || 1);
 
@@ -38,6 +39,7 @@ export function createRenderer(
             cellRenderer: props.cellRenderer,
             showWhitespace: props.showWhitespace ?? true,
             rowDrag: rowDragState.dragState(),
+            search: searchModel.visual(), // render() 内で読むので、一致・現在位置が変わると再描画される
         });
         drawScrollbars(c2d, { dpr: dpr(), bars: viewport.scrollbars(), theme });
         // 分割のバーは、スクロールバーの上に重ねて、キャンバスの端まで貫いて描く（pane ごとのスクロールバーの継ぎ目が分かる）

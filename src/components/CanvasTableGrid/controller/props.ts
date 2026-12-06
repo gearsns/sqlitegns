@@ -133,6 +133,12 @@ export interface CanvasTableGridProps {
      * 既定 true。実行時に切り替え可能。
      */
     showWhitespace?: boolean;
+    /**
+     * 検索機能（Ctrl+F で検索バーを開く。Enter / F3 で次、Shift+Enter / Shift+F3 で前の一致へ）。既定 true。
+     * 一致したセルはハイライトされる。大文字小文字を区別しないときは全角/半角も同一視する。
+     * false にすると Ctrl+F はブラウザの検索に任せる。
+     */
+    searchable?: boolean;
     /** 行数（データ行の数。ツリーで折りたたまれた行も含む）が変わる（autoAppendRows・appendRows 等で行が追加される）たびに呼ばれる */
     onRowsChange?: (rows: number) => void;
     /**
