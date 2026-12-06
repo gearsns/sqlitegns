@@ -1,0 +1,202 @@
+/* エディタ本体のスタイル。クラス名はすべて sqe- で始め、ページ側のスタイルと衝突しないようにしている。
+   色は --sqe-* で上書きできる(キャンバス内の配色は view/theme.ts)。 */
+.sqe {
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
+  --sqe-bg: #fff;
+  --sqe-fg: #1f2328;
+  --sqe-mut: #656d76;
+  --sqe-bd: #d0d7de;
+  --sqe-on: #ddf4ff;
+  --sqe-acc: #0969da;
+}
+
+.sqe[data-theme="dark"] {
+  --sqe-bg: #0d1117;
+  --sqe-fg: #e6edf3;
+  --sqe-mut: #8b949e;
+  --sqe-bd: #30363d;
+  --sqe-on: #1f3a5f;
+  color-scheme: dark;
+}
+
+/* スクロール領域。canvas は常に表示領域に張り付き(sticky)、スクロール量は sqe-space の大きさで作る */
+.sqe-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.sqe-space {
+  position: relative;
+}
+
+.sqe canvas {
+  position: sticky;
+  top: 0;
+  left: 0;
+  display: block;
+  cursor: text;
+}
+
+/* 見えない入力欄(キー入力・IME・クリップボード用)。位置と幅は JS が決める */
+.sqe-input {
+  position: absolute;
+  width: 120px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+  font: 14px/20px ui-monospace, Menlo, Consolas, monospace;
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* 補完ポップアップ */
+.sqe-pop {
+  display: none;
+  position: absolute;
+  z-index: 5;
+  min-width: 260px;
+  max-height: 240px;
+  overflow: auto;
+  background: var(--sqe-bg);
+  color: var(--sqe-fg);
+  border: 1px solid var(--sqe-bd);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .25);
+  font: 13px ui-monospace, Menlo, Consolas, monospace;
+}
+
+.sqe-item {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sqe-item.sqe-on {
+  background: var(--sqe-on);
+}
+
+.sqe-item em {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--sqe-mut);
+  font-style: normal;
+  font-size: 11px;
+}
+
+.sqe-kind {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 3px;
+  color: #fff;
+  text-align: center;
+  font: 700 10px/16px sans-serif;
+  font-style: normal;
+}
+
+.sqe-kind.sqe-table {
+  background: #c2610c;
+}
+
+.sqe-kind.sqe-column {
+  background: #1a7f37;
+}
+
+.sqe-kind.sqe-keyword {
+  background: #cf222e;
+}
+
+.sqe-kind.sqe-function {
+  background: #8250df;
+}
+
+.sqe-kind.sqe-snippet {
+  background: #0969da;
+}
+
+/* 検索・置換バー */
+.sqe-find {
+  position: absolute;
+  top: 8px;
+  right: 24px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  background: var(--sqe-bg);
+  color: var(--sqe-fg);
+  border: 1px solid var(--sqe-bd);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .25);
+  font: 12px system-ui, sans-serif;
+}
+
+.sqe-find[hidden],
+.sqe-row[hidden] {
+  display: none;
+}
+
+.sqe-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.sqe-find input {
+  width: 220px;
+  padding: 3px 6px;
+  color: var(--sqe-fg);
+  background: var(--sqe-bg);
+  border: 1px solid var(--sqe-bd);
+  border-radius: 4px;
+  font: 13px ui-monospace, Menlo, Consolas, "Noto Sans Mono CJK JP", monospace;
+}
+
+.sqe-find input.sqe-bad {
+  border-color: #cf222e;
+  outline: 1px solid #cf222e;
+}
+
+.sqe-find button {
+  padding: 2px 7px;
+  font: inherit;
+  color: inherit;
+  background: var(--sqe-bg);
+  border: 1px solid var(--sqe-bd);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.sqe-find button:hover {
+  background: var(--sqe-on);
+}
+
+.sqe-find .sqe-toggle {
+  border: 0;
+  background: none;
+  padding: 2px 4px;
+}
+
+.sqe-find .sqe-opt.sqe-on {
+  background: var(--sqe-on);
+  border-color: var(--sqe-acc);
+}
+
+.sqe-count {
+  min-width: 72px;
+  text-align: center;
+  color: var(--sqe-mut);
+  white-space: nowrap;
+}

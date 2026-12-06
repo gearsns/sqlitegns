@@ -1,0 +1,32 @@
+{
+  "name": "sqlitegns",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "preinstall": "npx --yes only-allow pnpm",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "dexie": "^3.2.7",
+    "exceljs": "^4.4.0",
+    "highlight.js": "^11.7.0",
+    "solid-js": "~1.9.20",
+    "sql.js": "^1.8.0"
+  },
+  "devDependencies": {
+    "@types/sql.js": "^1.16.1",
+    "@types/wicg-file-system-access": "^2023.10.5",
+    "typescript": "^5.6.0",
+    "vite": "^6.0.0",
+    "vite-plugin-solid": "^2.11.0"
+  },
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=20",
+    "pnpm": ">=10"
+  }
+}

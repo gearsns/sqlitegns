@@ -1,0 +1,68 @@
+.home {
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	height: 100%;
+}
+
+.home-header {
+	flex: none;
+	position: relative;
+	display: flex;
+	align-items: center;
+	height: 40px;
+	padding: 0 10px;
+	color: #fff;
+	background: var(--ui-header);
+}
+
+.home-header img {
+	height: 32px;
+}
+
+.home-header h1 {
+	margin: 0 0 0 10px;
+	font-size: 18px;
+	font-weight: 600;
+}
+
+.source_link {
+	position: absolute;
+	right: 10px;
+	display: inline-flex;
+}
+
+.source_link a {
+	color: inherit;
+	display: inline-flex;
+}
+
+.home-content {
+	flex: 1;
+	min-height: 0;
+	position: relative;
+	overflow: hidden;
+}
+
+.placeholder {
+	width: 100%;
+	height: 100%;
+	color: #394053;
+	font-family: Arial;
+	text-align: left;
+	position: relative;
+}
+
+.placeholder._1 {
+	overflow-y: auto;
+	background-color: #fff;
+}
+
+.placeholder._2 {
+	background-color: #fff;
+}
+
+.app {
+	width: 100%;
+	position: relative;
+}
