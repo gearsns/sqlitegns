@@ -1,4 +1,4 @@
-import { createMemo, createSignal, Show, type Accessor, type JSX } from 'solid-js'
+import { createMemo, createSignal, Show, type Accessor, type JSX } from 'solid-js';
 import {
   CanvasTableGrid,
   defaultCellRenderer,
@@ -6,205 +6,240 @@ import {
   type CellRenderContext,
   type CellValue,
   type GridStore,
-} from '../../../components/CanvasTableGrid'
-import { SqlEditor, insertAroundSelection, type SqlEditorInstance } from '../../../components/sql-editor/SqlEditor'
-import { SqlCode } from '../../../components/SqlCode'
-import { AutoComplete } from '../../../components/ui/AutoComplete'
-import { Icon } from '../../../components/ui/Icon'
-import { Splitter } from '../../../components/ui/Splitter'
-import { useStore } from '../../../store'
-import type { BatchItem, FieldInfo } from '../../../lib/database'
-import { databaseProvider } from '../../../lib/schemaProvider'
-import { estimateColWidths, sameValue, toCellValue } from '../../../lib/cells'
-import { GRID_ROW_HEIGHT, GRID_THEME, rowHeaderWidth } from '../../../lib/gridTheme'
-import { parseComment, splitSql } from '../../../lib/sqlText'
+} from '../../../components/CanvasTableGrid';
+import { SqlEditor, insertAroundSelection, type SqlEditorInstance } from '../../../components/sql-editor/SqlEditor';
+import { SqlCode } from '../../../components/SqlCode';
+import { AutoComplete } from '../../../components/ui/AutoComplete';
+import { Icon } from '../../../components/ui/Icon';
+import { Splitter } from '../../../components/ui/Splitter';
+import { useStore } from '../../../store';
+import type { BatchItem, FieldInfo } from '../../../lib/database';
+import { databaseProvider } from '../../../lib/schemaProvider';
+import { estimateColWidths, sameValue, toCellValue } from '../../../lib/cells';
+import { GRID_ROW_HEIGHT, GRID_THEME, rowHeaderWidth } from '../../../lib/gridTheme';
+import { parseComment, splitSql } from '../../../lib/sqlText';
 
 // ---- 見た目（Handsontable 版の CSS: modified / addrow / remove / readonly / newrow / nullvalue 相当） ----
-const COLOR_MODIFIED = '#ffefd5' // papayawhip
-const COLOR_ADDROW = '#f0f8ff' // aliceblue
-const COLOR_REMOVE = 'rgba(109, 109, 109, 0.2)'
-const COLOR_READONLY = 'rgba(109, 109, 109, 0.2)'
-const COLOR_NEWROW = '#f5f5f5' // whitesmoke
-const COLOR_NULL_MARK = 'rgba(40, 60, 255, 0.4)'
-const COLOR_ERROR_TEXT = '#cf1322'
+const COLOR_MODIFIED = '#ffefd5'; // papayawhip
+const COLOR_ADDROW = '#f0f8ff'; // aliceblue
+const COLOR_REMOVE = 'rgba(109, 109, 109, 0.2)';
+const COLOR_READONLY = 'rgba(109, 109, 109, 0.2)';
+const COLOR_NEWROW = '#f5f5f5'; // whitesmoke
+const COLOR_NULL_MARK = 'rgba(40, 60, 255, 0.4)';
+const COLOR_ERROR_TEXT = '#cf1322';
 
 /** 「delete?」列のチェック状態。1 / "1" / "x" など、空・0・false 以外は ON として扱う */
-const isChecked = (v: CellValue | undefined): boolean => v !== null && v !== undefined && v !== '' && v !== 0 && v !== '0' && String(v).toLowerCase() !== 'false'
+const isChecked = (value: CellValue | undefined): boolean => {
+  return (
+    value !== null
+    && value !== undefined
+    && value !== ''
+    && value !== 0
+    && value !== '0'
+    && String(value).toLowerCase() !== 'false'
+  );
+};
 
 /** 検索 1 回ぶんの結果。グリッドは列数を後から変えられないので、検索のたびに作り直す */
 interface EditGridView {
-  kind: 'grid'
-  tableName: string
-  headers: FieldInfo[]
-  colHeaders: string[]
+  kind: 'grid';
+  tableName: string;
+  headers: FieldInfo[];
+  colHeaders: string[];
   /** グリッドに渡す値。各行の末尾が「delete?」列。最後に入力用の空行がつく（主キーがあるとき） */
-  data: CellValue[][]
+  data: CellValue[][];
   /** 取得直後の値（削除列なし）。変更の有無と、更新・削除のキーに使う */
-  orgData: CellValue[][]
-  hasUniqueKey: boolean
+  orgData: CellValue[][];
+  hasUniqueKey: boolean;
   /** 入力用の空行がある（最終行がそれ） */
-  hasSpareRow: boolean
-  errors: Accessor<Map<number, string>>
-  setErrors: (errors: Map<number, string>) => void
+  hasSpareRow: boolean;
+  errors: Accessor<Map<number, string>>;
+  setErrors: (errors: Map<number, string>) => void;
 }
 interface EditMessageView {
-  kind: 'message'
-  sql?: string
-  text: string
+  kind: 'message';
+  sql?: string;
+  text: string;
 }
-type EditView = EditGridView | EditMessageView
+type EditView = EditGridView | EditMessageView;
 
 export default function Edit() {
-  const store = useStore()
-  const [tablename, setTablename] = createSignal('')
-  const [view, setView] = createSignal<EditView | null>(null)
-  const [comment, setComment] = createSignal<JSX.Element>('')
-  const [committing, setCommitting] = createSignal(false)
-  let editor: SqlEditorInstance | undefined
-  let gridStore: GridStore | undefined
+  const store = useStore();
+  const [tablename, setTablename] = createSignal('');
+  const [view, setView] = createSignal<EditView | null>(null);
+  const [comment, setComment] = createSignal<JSX.Element>('');
+  const [committing, setCommitting] = createSignal(false);
+  let editor: SqlEditorInstance | undefined;
+  let gridStore: GridStore | undefined;
 
   const gridView = createMemo(() => {
-    const v = view()
-    return v && v.kind === 'grid' ? v : undefined
-  })
+    const currentView = view();
+    return currentView?.kind === 'grid' ? currentView : undefined;
+  });
   const messageView = createMemo(() => {
-    const v = view()
-    return v && v.kind === 'message' ? v : undefined
-  })
+    const currentView = view();
+    return currentView?.kind === 'message' ? currentView : undefined;
+  });
 
   const provider = () => {
-    store.version()
-    return databaseProvider(store.database)
-  }
+    store.version();
+    return databaseProvider(store.database);
+  };
 
   // テーブル名の候補（あいまい検索: 入力した文字が順に含まれていれば候補にする）
   const options = createMemo(() => {
-    store.version()
-    const tables = store.database.table_info
-    const text = tablename()
-    if (text.length === 0) return tables.slice(0, 21).map(t => t.name)
-    const re = new RegExp(`.*${text.split('').map(escapeRegExp).join('.*')}.*`, 'i')
-    return tables.filter(t => re.test(t.name)).map(t => t.name)
-  })
+    store.version();
+    const tables = store.database.table_info;
+    const text = tablename();
+    if (text.length === 0) {
+      return tables.slice(0, 21).map(t => t.name);
+    }
+    const re = new RegExp(`.*${text.split('').map(escapeRegExp).join('.*')}.*`, 'i');
+    return tables
+      .filter(t => re.test(t.name))
+      .map(t => t.name);
+  });
 
   // ------------------------------------------------------------------ 検索
   const search = () => {
-    const database = store.database
-    const tableName = tablename().trim()
+    const database = store.database;
+    const tableName = tablename().trim();
     if (!database.db) {
-      setView({ kind: 'message', text: 'file open' })
-      return
+      setView({ kind: 'message', text: 'file open' });
+      return;
     }
-    const text = editor?.getValue() ?? ''
-    const sqlArray = splitSql(text)
-    const data: CellValue[][] = []
-    let maxnum = -1
+    const text = editor?.getValue() ?? '';
+    const sqlArray = splitSql(text);
+    const data: CellValue[][] = [];
+    let maxnum = -1;
 
     if (text.trim().length == 0) {
       try {
         for (const tret of database.exec(`select * from ${tableName}`)) {
-          for (const row of tret.values) data.push(row.map(toCellValue))
+          for (const row of tret.values) {
+            data.push(row.map(toCellValue));
+          }
         }
       } catch (e) {
-        setView({ kind: 'message', text: String(e) })
-        return
+        setView({ kind: 'message', text: String(e) });
+        return;
       }
     }
     for (const sql of sqlArray) {
-      const tmpSql = sql.trim()
-      if (tmpSql.length === 0) continue
-      const parsed = parseComment(tmpSql)
+      const tmpSql = sql.trim();
+      if (tmpSql.length === 0) continue;
+      const parsed = parseComment(tmpSql);
       if (parsed) {
-        if (parsed.option?.key === 'searchmax') maxnum = parseInt(parsed.option.value, 10)
-        continue
+        if (parsed.option?.key === 'searchmax') {
+          maxnum = parseInt(parsed.option.value, 10);
+        }
+        continue;
       }
       try {
-        const stmt = database.prepare(`select * from ${tableName} ${tmpSql}`)
+        const stmt = database.prepare(`select * from ${tableName} ${tmpSql}`);
         while (stmt.step()) {
-          data.push(stmt.get().map(toCellValue))
-          if (maxnum > 0 && data.length >= maxnum) break
+          data.push(stmt.get().map(toCellValue));
+          if (maxnum > 0 && data.length >= maxnum) {
+            break;
+          }
         }
-        stmt.free()
+        stmt.free();
       } catch (e) {
-        setView({ kind: 'message', sql: tmpSql, text: String(e) })
-        return
+        setView({ kind: 'message', sql: tmpSql, text: String(e) });
+        return;
       }
-      if (maxnum > 0 && data.length > maxnum) break
+      if (maxnum > 0 && data.length > maxnum) {
+        break;
+      }
     }
 
     // 更新用のユニークキー（主キー）が設定されているかどうか
-    const fields = database.fields(tableName)
+    const fields = database.fields(tableName);
     if (fields.length == 0) {
-      setView({ kind: 'message', text: 'データが見つかりませんでした。' })
-      return
+      setView({ kind: 'message', text: 'データが見つかりませんでした。' });
+      return;
     }
-    const headers = fields.map(f => ({ ...f }))
-    const colHeaders = headers.map(item => (item.pk ? `${item.name}(*)` : item.name))
-    const hasUniqueKey = headers.some(item => item.pk)
-    colHeaders.push('delete?')
+    const headers = fields.map(f => ({ ...f }));
+    const colHeaders = headers.map(item => (item.pk ? `${item.name}(*)` : item.name));
+    const hasUniqueKey = headers.some(item => item.pk);
+    colHeaders.push('delete?');
 
-    const orgData = data.map(row => [...row])
-    const gridData: CellValue[][] = data.map(row => [...row, null])
+    const orgData = data.map(row => [...row]);
+    const gridData: CellValue[][] = data.map(row => [...row, null]);
     // 主キーがあれば、入力用の空行を末尾につける。グリッドは 1 行以上必要なので、0 件のときも空行を 1 行置く
-    const hasSpareRow = hasUniqueKey || gridData.length === 0
-    if (hasSpareRow) gridData.push(colHeaders.map(() => null))
+    const hasSpareRow = hasUniqueKey || gridData.length === 0;
+    if (hasSpareRow) {
+      gridData.push(colHeaders.map(() => null));
+    }
 
-    const [errors, setErrors] = createSignal(new Map<number, string>())
-    setComment('')
-    setView({ kind: 'grid', tableName, headers, colHeaders, data: gridData, orgData, hasUniqueKey, hasSpareRow, errors, setErrors })
-  }
+    const [errors, setErrors] = createSignal(new Map<number, string>());
+    setComment('');
+    setView({ kind: 'grid', tableName, headers, colHeaders, data: gridData, orgData, hasUniqueKey, hasSpareRow, errors, setErrors });
+  };
 
   // ------------------------------------------------------------------ 更新
   const commit = () => {
-    const v = gridView()
-    const gs = gridStore
-    if (!v || !gs) return
-    setCommitting(true)
-    setComment('Update!!')
-    v.setErrors(new Map())
+    const currentView = gridView();
+    const gs = gridStore;
+    if (!currentView || !gs) {
+      return;
+    }
+    setCommitting(true);
+    setComment('Update!!');
+    currentView.setErrors(new Map());
 
-    const deleteCol = v.headers.length
-    const items: BatchItem[] = []
-    const total = gs.totalRows
+    const deleteCol = currentView.headers.length;
+    const items: BatchItem[] = [];
+    const total = gs.totalRows;
     for (let row = 0; row < total; row++) {
-      const deleted = isChecked(gs.getCell(row, deleteCol))
-      if (row < v.orgData.length) {
-        const org = v.orgData[row]
-        const keys: Record<string, unknown> = {}
-        for (let col = 0; col < v.headers.length; col++) {
-          if (v.headers[col].pk) keys[v.headers[col].name] = org[col]
+      const deleted = isChecked(gs.getCell(row, deleteCol));
+      if (row < currentView.orgData.length) {
+        const org = currentView.orgData[row];
+        const keys: Record<string, unknown> = {};
+        for (let col = 0; col < currentView.headers.length; col++) {
+          if (currentView.headers[col].pk) {
+            keys[currentView.headers[col].name] = org[col];
+          }
         }
         if (deleted) {
-          items.push({ type: 'delete', keys, rowIndex: row + 1 })
+          items.push({ type: 'delete', keys, rowIndex: row + 1 });
         } else {
-          const changed: Record<string, unknown> = {}
-          for (let col = 0; col < v.headers.length; col++) {
-            const value = gs.getCell(row, col)
-            if (!sameValue(value, org[col])) changed[v.headers[col].name] = value
+          const changed: Record<string, unknown> = {};
+          for (let col = 0; col < currentView.headers.length; col++) {
+            const value = gs.getCell(row, col);
+            if (!sameValue(value, org[col])) {
+              changed[currentView.headers[col].name] = value;
+            }
           }
-          if (Object.keys(changed).length > 0) items.push({ type: 'update', keys, data: changed, rowIndex: row + 1 })
+          if (Object.keys(changed).length > 0) {
+            items.push({ type: 'update', keys, data: changed, rowIndex: row + 1 });
+          }
         }
       } else if (!deleted && hasInput(gs, row, deleteCol)) {
         // 新規行は「値が入っている行」だけ追加する（Undo/Redo で内容が変わっても現在の状態で判定できる）
-        const item: Record<string, unknown> = {}
-        for (let col = 0; col < v.headers.length; col++) item[v.headers[col].name] = gs.getCell(row, col)
-        items.push({ type: 'insert', data: item, rowIndex: row + 1 })
+        const item: Record<string, unknown> = {};
+        for (let col = 0; col < currentView.headers.length; col++) {
+          item[currentView.headers[col].name] = gs.getCell(row, col);
+        }
+        items.push({ type: 'insert', data: item, rowIndex: row + 1 });
       }
     }
 
     if (items.length === 0) {
-      setComment('A modified items does not exists.')
-      setCommitting(false)
-      return
+      setComment('A modified items does not exists.');
+      setCommitting(false);
+      return;
     }
-    const errorList = store.database.batchExecute(v.tableName, items)
+    const errorList = store.database.batchExecute(currentView.tableName, items);
     if (errorList.length == 0) {
-      search() // 反映後の内容を取り直す
-      setComment(`Update:${items.length}`)
+      search(); // 反映後の内容を取り直す
+      setComment(`Update:${items.length}`);
     } else {
-      const errors = new Map<number, string>()
-      for (const error of errorList) errors.set(error.ROW - 1, String(error.ERROR))
-      v.setErrors(errors)
+      const errors = new Map<number, string>();
+      for (const error of errorList) {
+        errors.set(error.ROW - 1, String(error.ERROR));
+      }
+      currentView.setErrors(errors);
       setComment(
         <>
           Error：{errorList.length}
@@ -216,57 +251,77 @@ export default function Edit() {
             ))}
           </div>
         </>,
-      )
+      );
     }
-    setCommitting(false)
-  }
+    setCommitting(false);
+  };
 
   // ------------------------------------------------------------------ 画面
-  const renderGrid = (v: EditGridView) => {
-    const deleteCol = v.headers.length
-    const orgLen = v.orgData.length
-    const isSpare = (row: number) => v.hasSpareRow && gridStore !== undefined && row === gridStore.totalRows - 1
-    const isDeleted = (row: number) => isChecked(gridStore?.getCell(row, deleteCol))
-    const isReadOnlyCell = (row: number, col: number) => row < orgLen && col < v.headers.length && !!v.headers[col].pk
+  const renderGrid = (currentView: EditGridView) => {
+    const deleteCol = currentView.headers.length;
+    const orgLen = currentView.orgData.length;
+    const isSpare = (row: number) =>
+      currentView.hasSpareRow
+      && gridStore !== undefined
+      && row === gridStore.totalRows - 1;
+    const isDeleted = (row: number) => isChecked(gridStore?.getCell(row, deleteCol));
+    const isReadOnlyCell = (row: number, col: number) =>
+      row < orgLen
+      && col < currentView.headers.length
+      && !!currentView.headers[col].pk;
 
-    const toggleDelete = (row: number) => gridStore?.setCellValue(row, deleteCol, isChecked(gridStore.getCell(row, deleteCol)) ? null : 1)
+    const toggleDelete = (row: number) =>
+      gridStore?.setCellValue(
+        row, deleteCol,
+        isChecked(gridStore.getCell(row, deleteCol)) ? null : 1
+      );
 
     /** 選択中の行の削除フラグをまとめて切り替える（1 回の Undo で戻せる） */
     const toggleDeleteSelected = () => {
-      const gs = gridStore
-      if (!gs) return
-      const { r1, r2 } = gs.selection().range
-      const last = isSpare(gs.totalRows - 1) ? gs.totalRows - 2 : gs.totalRows - 1
-      const to = Math.min(r2, last)
-      if (to < r1) return
-      let allDeleted = true
-      for (let row = r1; row <= to; row++) if (!isDeleted(row)) allDeleted = false
-      gs.setRangeValues({ r1, c1: deleteCol, r2: to, c2: deleteCol }, () => (allDeleted ? null : 1))
+      const gs = gridStore;
+      if (!gs) { return; }
+      const { r1, r2 } = gs.selection().range;
+      const last = isSpare(gs.totalRows - 1) ? gs.totalRows - 2 : gs.totalRows - 1;
+      const to = Math.min(r2, last);
+      if (to < r1) { return; }
+      let allDeleted = true;
+      for (let row = r1; row <= to; row++) {
+        if (!isDeleted(row)) {
+          allDeleted = false;
+          break;
+        }
+      }
+      gs.setRangeValues(
+        { r1, c1: deleteCol, r2: to, c2: deleteCol },
+        () => (allDeleted ? null : 1)
+      );
     }
 
-    const cellRenderer = (c: CellRenderContext) => {
-      if (c.col === deleteCol) {
-        drawCellBackground(c)
-        if (!isSpare(c.row)) drawCheckbox(c, isChecked(c.value))
-        return
+    const cellRenderer = (cellContext: CellRenderContext) => {
+      if (cellContext.col === deleteCol) {
+        drawCellBackground(cellContext);
+        if (!isSpare(cellContext.row)) {
+          drawCheckbox(cellContext, isChecked(cellContext.value));
+        }
+        return;
       }
-      defaultCellRenderer(c)
+      defaultCellRenderer(cellContext);
       // 値が NULL のセルは、左上に印をつける（空文字との区別）
-      if (c.value === null && !isSpare(c.row)) {
-        c.ctx.fillStyle = COLOR_NULL_MARK
-        c.ctx.beginPath()
-        c.ctx.moveTo(c.rect.x, c.rect.y)
-        c.ctx.lineTo(c.rect.x + 8, c.rect.y)
-        c.ctx.lineTo(c.rect.x, c.rect.y + 8)
-        c.ctx.closePath()
-        c.ctx.fill()
+      if (cellContext.value === null && !isSpare(cellContext.row)) {
+        cellContext.ctx.fillStyle = COLOR_NULL_MARK;
+        cellContext.ctx.beginPath();
+        cellContext.ctx.moveTo(cellContext.rect.x, cellContext.rect.y);
+        cellContext.ctx.lineTo(cellContext.rect.x + 8, cellContext.rect.y);
+        cellContext.ctx.lineTo(cellContext.rect.x, cellContext.rect.y + 8);
+        cellContext.ctx.closePath();
+        cellContext.ctx.fill();
       }
     }
 
     return (
       <>
         <div class="edit-function-area">
-          <Show when={v.hasUniqueKey} fallback={<span>A unique index does not exist</span>}>
+          <Show when={currentView.hasUniqueKey} fallback={<span>A unique index does not exist</span>}>
             <button class="ui-btn ui-btn-primary ui-btn-danger" classList={{ 'is-disabled': committing() }} onClick={commit}>
               <Icon name="enter" /> Commit
             </button>
@@ -290,57 +345,79 @@ export default function Edit() {
         <div class="edit-grid">
           <CanvasTableGrid
             options={{
-              rows: v.data.length,
-              cols: v.colHeaders.length,
-              data: v.data,
-              columnHeaderLabel: v.colHeaders,
+              rows: currentView.data.length,
+              cols: currentView.colHeaders.length,
+              data: currentView.data,
+              columnHeaderLabel: currentView.colHeaders,
               // 行ヘッダ: エラーのある行は ⚠、削除予定の行は × を付ける
-              rowHeaderLabel: row => `${v.errors().has(row) ? '⚠' : ''}${isDeleted(row) ? '×' : ''}${row + 1}`,
-              colWidths: [...estimateColWidths(v.colHeaders.slice(0, deleteCol), v.data), 72],
+              rowHeaderLabel: row => `${currentView.errors().has(row) ? '⚠' : ''}${isDeleted(row) ? '×' : ''}${row + 1}`,
+              colWidths: [...estimateColWidths(currentView.colHeaders.slice(0, deleteCol), currentView.data), 72],
               defaultRowHeight: GRID_ROW_HEIGHT,
               headerHeight: GRID_ROW_HEIGHT,
-              headerWidth: rowHeaderWidth(v.data.length, 14),
+              headerWidth: rowHeaderWidth(currentView.data.length, 14),
               // 最終行（入力用の空行）に値を入れると、新しい空行が末尾に増える
-              autoAppendRows: v.hasUniqueKey ? 1 : 0,
+              autoAppendRows: currentView.hasUniqueKey ? 1 : 0,
             }}
-            readOnly={!v.hasUniqueKey}
+            readOnly={!currentView.hasUniqueKey}
             theme={GRID_THEME}
             refStore={s => (gridStore = s)}
             cellRenderer={cellRenderer}
             getCellFormat={(row, col, { value }) => {
-              const failed = v.errors().has(row)
-              const color = failed ? COLOR_ERROR_TEXT : undefined
+              const failed = currentView.errors().has(row);
+              const color = failed ? COLOR_ERROR_TEXT : undefined;
               // 優先順位は Handsontable 版の CSS と同じ: newrow > readonly > remove > addrow > modified
-              if (isSpare(row)) return { background: COLOR_NEWROW }
-              const deleted = isDeleted(row)
-              if (col === deleteCol) return deleted ? { background: COLOR_REMOVE, color } : color ? { color } : undefined
-              if (deleted) return { background: COLOR_REMOVE, color }
-              if (row < orgLen) {
-                if (v.headers[col].pk) return { background: COLOR_READONLY, color }
-                return !sameValue(v.orgData[row][col], value) ? { background: COLOR_MODIFIED, color } : color ? { color } : undefined
+              if (isSpare(row)) {
+                return { background: COLOR_NEWROW };
               }
-              return { background: COLOR_ADDROW, color }
+              const deleted = isDeleted(row);
+              if (col === deleteCol) {
+                return deleted
+                  ? { background: COLOR_REMOVE, color }
+                  : color ? { color } : undefined;
+              }
+              if (deleted) {
+                return { background: COLOR_REMOVE, color };
+              }
+              if (row < orgLen) {
+                if (currentView.headers[col].pk) {
+                  return { background: COLOR_READONLY, color };
+                }
+                return !sameValue(
+                  currentView.orgData[row][col], value
+                )
+                  ? { background: COLOR_MODIFIED, color }
+                  : color
+                    ? { color }
+                    : undefined;
+              }
+              return { background: COLOR_ADDROW, color };
             }}
             onChange={(row, col, value, helpers) => {
               // 既存行の主キーは更新のキーに使うので、書き換えは元に戻す（Handsontable 版の readOnly 相当）
               if (isReadOnlyCell(row, col)) {
-                if (!sameValue(value, v.orgData[row][col])) helpers.mergeEdits([{ row, col, value: v.orgData[row][col] }])
-                return
+                if (!sameValue(value, currentView.orgData[row][col])) {
+                  helpers.mergeEdits([{ row, col, value: currentView.orgData[row][col] }]);
+                }
+                return;
               }
-                    }}
+            }}
             onCellDoubleClick={info => {
               if (info.col === deleteCol) {
-                if (v.hasUniqueKey && !isSpare(info.row)) toggleDelete(info.row)
-                return false
+                if (currentView.hasUniqueKey && !isSpare(info.row)) {
+                  toggleDelete(info.row);
+                }
+                return false;
               }
-              if (isReadOnlyCell(info.row, info.col)) return false
+              if (isReadOnlyCell(info.row, info.col)) {
+                return false;
+              }
             }}
             style={{ 'min-height': '0' }}
           />
         </div>
       </>
     )
-  }
+  };
 
   return (
     <div class="edit-root">
@@ -405,30 +482,34 @@ export default function Edit() {
 
 /** 行のデータ列（delete? 列を除く）のどれかに値が入っているか */
 const hasInput = (gs: GridStore, row: number, colCount: number): boolean => {
-  for (let col = 0; col < colCount; col++) if (gs.getCell(row, col) !== null) return true
-  return false
-}
+  for (let col = 0; col < colCount; col++) {
+    if (gs.getCell(row, col) !== null) {
+      return true;
+    }
+  }
+  return false;
+};
 
-const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** 「delete?」列のチェックボックス */
-function drawCheckbox(c: CellRenderContext, checked: boolean) {
-  const { ctx, rect } = c
-  const size = 12
-  const x = Math.round(rect.x + rect.w / 2 - size / 2) + 0.5
-  const y = Math.round(rect.y + rect.h / 2 - size / 2) + 0.5
-  ctx.strokeStyle = checked ? '#ff4d4f' : '#8c8c8c'
-  ctx.lineWidth = 1
-  ctx.strokeRect(x, y, size, size)
+function drawCheckbox(cellContext: CellRenderContext, checked: boolean) {
+  const { ctx, rect } = cellContext;
+  const size = 12;
+  const x = Math.round(rect.x + rect.w / 2 - size / 2) + 0.5;
+  const y = Math.round(rect.y + rect.h / 2 - size / 2) + 0.5;
+  ctx.strokeStyle = checked ? '#ff4d4f' : '#8c8c8c';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x, y, size, size);
   if (checked) {
-    ctx.fillStyle = '#ff4d4f'
-    ctx.fillRect(x, y, size, size)
-    ctx.strokeStyle = '#fff'
-    ctx.lineWidth = 1.6
-    ctx.beginPath()
-    ctx.moveTo(x + 2.5, y + 6.5)
-    ctx.lineTo(x + 5, y + 9)
-    ctx.lineTo(x + 9.5, y + 3.5)
-    ctx.stroke()
+    ctx.fillStyle = '#ff4d4f';
+    ctx.fillRect(x, y, size, size);
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x + 2.5, y + 6.5);
+    ctx.lineTo(x + 5, y + 9);
+    ctx.lineTo(x + 9.5, y + 3.5);
+    ctx.stroke();
   }
 }

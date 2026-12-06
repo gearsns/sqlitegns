@@ -33,6 +33,10 @@ export interface CompletionItem {
   filterKey?: string;
   /** 並べ替え用(小さいほど上) */
   score?: number;
+  /** 同じ一致度のときの優先度(小さいほど上。省略時は 100) */
+  priority?: number;
+  /** 文頭でしか意味がないスニペット(WITH / SELECT / INSERT / UPDATE) */
+  startOnly?: boolean;
 }
 
 /** トークンの種類。描画時の色に対応する */

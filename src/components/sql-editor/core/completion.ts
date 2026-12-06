@@ -208,6 +208,9 @@ function withImplicitRef(refs: TableRef[], request: CompletionRequest): TableRef
 // 候補の絞り込みと並べ替え
 // ---------------------------------------------------------------------------
 
+/** priority が無い候補の優先度(CompletionItem.priority と同じ値) */
+const DEFAULT_PRIORITY = 100;
+
 /** query の文字が text にこの順で(飛び飛びでも)含まれるか */
 function isSubsequence(text: string, query: string): boolean {
   let matchedCount = 0;
@@ -217,7 +220,7 @@ function isSubsequence(text: string, query: string): boolean {
   return matchedCount === query.length;
 }
 
-/** 入力済みの語 query で候補を絞り込み、並べ替える(前方一致 → 部分一致 → あいまい一致、同順位は種類順) */
+/** 入力済みの語 query で候補を絞り込み、並べ替える(前方一致 → 部分一致 → あいまい一致、同順位は種類順 → 優先度 → 名前順) */
 function rankItems(items: CompletionItem[], query: string): CompletionItem[] {
   const ranked: CompletionItem[] = [];
   for (const item of items) {
@@ -226,7 +229,10 @@ function rankItems(items: CompletionItem[], query: string): CompletionItem[] {
     if (tier < 0) continue;
     ranked.push({ ...item, score: tier * 10 + KIND_ORDER[item.kind] });
   }
-  return ranked.sort((first, second) => first.score! - second.score! || first.label.localeCompare(second.label));
+  return ranked.sort((first, second) =>
+    first.score! - second.score!
+    || (first.priority ?? DEFAULT_PRIORITY) - (second.priority ?? DEFAULT_PRIORITY)
+    || first.label.localeCompare(second.label));
 }
 
 /** 一致の強さ: 0 = 前方一致(または入力なし)、1 = 部分一致、2 = あいまい一致、-1 = 一致しない */
@@ -343,7 +349,11 @@ export async function suggest(request: CompletionRequest, force: boolean): Promi
     } else {
       const wantsColumns = clause !== 'from' && clause !== 'into' && textBefore.trim() !== '';
       candidates = wantsColumns ? await columnCandidates(refs, tables, schema) : [];
-      candidates.push(...SNIPPET_ITEMS, ...FUNCTION_ITEMS, ...KEYWORD_ITEMS);
+      // WITH / SELECT / INSERT / UPDATE は文頭でしか使えない。途中では出さない。
+      // implicitTable があるとき(Edit 画面)は、入力欄の先頭でも「select * from <テーブル>」の続きなので出さない
+      const atStatementStart = textBefore.trim() === '' && !request.implicitTable?.trim();
+      const snippets = SNIPPET_ITEMS.filter(item => !item.startOnly || atStatementStart);
+      candidates.push(...snippets, ...FUNCTION_ITEMS, ...KEYWORD_ITEMS);
     }
   }
 

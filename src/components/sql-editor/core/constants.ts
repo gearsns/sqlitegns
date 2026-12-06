@@ -21,11 +21,21 @@ export const FUNCTIONS = [
 export const KEYWORD_SET = new Set(KEYWORDS);
 export const FUNCTION_SET = new Set(FUNCTIONS);
 
+/** よく使うキーワード(この順に優先)。ここに無いものは後ろ。同じ一致度のとき WHERE が WHEN より上に来る */
+const COMMON_KEYWORDS = words(
+  'where and or order group by limit join left on as in not null like between is desc asc having',
+);
+const keywordPriority = (keyword: string) => {
+  const index = COMMON_KEYWORDS.indexOf(keyword);
+  return index < 0 ? 100 : index;
+};
+
 export const KEYWORD_ITEMS: CompletionItem[] = KEYWORDS.map(keyword => ({
   label: keyword.toUpperCase(),
   insert: keyword.toUpperCase() + ' ',
   kind: 'keyword',
   detail: 'keyword',
+  priority: keywordPriority(keyword),
 }));
 
 export const FUNCTION_ITEMS: CompletionItem[] = FUNCTIONS.map(name => ({
@@ -35,17 +45,17 @@ export const FUNCTION_ITEMS: CompletionItem[] = FUNCTIONS.map(name => ({
   detail: 'function',
 }));
 
-/** スニペット。filterKey は絞り込みに使う文字列 */
-const snippet = (label: string, insert: string, filterKey: string): CompletionItem =>
-  ({ label, insert, filterKey, kind: 'snippet', detail: 'snippet' });
+/** スニペット。filterKey は絞り込みに使う文字列。startOnly = 文頭でしか使えない(途中では候補に出さない) */
+const snippet = (label: string, insert: string, filterKey: string, startOnly = false): CompletionItem =>
+  ({ label, insert, filterKey, kind: 'snippet', detail: 'snippet', startOnly });
 
 export const SNIPPET_ITEMS: CompletionItem[] = [
-  snippet('SELECT … FROM', 'SELECT $0\nFROM ', 'select'),
+  snippet('SELECT … FROM', 'SELECT *\nFROM $0', 'select', true),
   snippet('JOIN … ON', 'JOIN $0 ON ', 'join'),
-  snippet('INSERT INTO … VALUES', 'INSERT INTO $0 ()\nVALUES ()', 'insert'),
-  snippet('UPDATE … SET', 'UPDATE $0\nSET \nWHERE ', 'update'),
+  snippet('INSERT INTO … VALUES', 'INSERT INTO $0 ()\nVALUES ()', 'insert', true),
+  snippet('UPDATE … SET', 'UPDATE $0\nSET \nWHERE ', 'update', true),
   snippet('CASE WHEN … END', 'CASE WHEN $0 THEN  ELSE  END', 'case'),
-  snippet('WITH … AS (…)', 'WITH $0 AS (\n  \n)', 'with'),
+  snippet('WITH … AS (…)', 'WITH $0 AS (\n  \n)', 'with', true),
 ];
 
 /** 候補の並び順(小さいほど上)。同じ一致度なら、この順に並ぶ */

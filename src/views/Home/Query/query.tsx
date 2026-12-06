@@ -1,191 +1,399 @@
-import { createSignal, For, Match, onCleanup, onMount, Switch } from 'solid-js'
-import { CanvasTableGrid, type CellValue } from '../../../components/CanvasTableGrid'
-import { SqlEditor, insertAroundSelection, type SqlEditorInstance } from '../../../components/sql-editor/SqlEditor'
-import { Splitter } from '../../../components/ui/Splitter'
-import { SqlCode } from '../../../components/SqlCode'
-import { Icon } from '../../../components/ui/Icon'
-import { message } from '../../../components/ui/toast'
-import { useStore } from '../../../store'
-import { canSavePicker } from '../../../lib/database'
-import { databaseProvider } from '../../../lib/schemaProvider'
-import { estimateColWidths, toCellValue } from '../../../lib/cells'
-import { GRID_ROW_HEIGHT, GRID_SCROLLBAR, GRID_THEME, rowHeaderWidth } from '../../../lib/gridTheme'
-import { parseComment, rowsLabel, splitSql, statementVerb } from '../../../lib/sqlText'
+import { createSignal, For, Match, onCleanup, onMount, Switch } from 'solid-js';
+import { CanvasTableGrid, type CellValue } from '../../../components/CanvasTableGrid';
+import {
+  SqlEditor,
+  insertAroundSelection,
+  type SqlEditorInstance,
+} from '../../../components/sql-editor/SqlEditor';
+import { Splitter } from '../../../components/ui/Splitter';
+import { SqlCode } from '../../../components/SqlCode';
+import { Icon } from '../../../components/ui/Icon';
+import { message } from '../../../components/ui/toast';
+import { useStore } from '../../../store';
+import { canSavePicker } from '../../../lib/database';
+import { databaseProvider } from '../../../lib/schemaProvider';
+import { estimateColWidths, toCellValue } from '../../../lib/cells';
+import {
+  GRID_ROW_HEIGHT,
+  GRID_SCROLLBAR,
+  GRID_THEME,
+  rowHeaderWidth,
+} from '../../../lib/gridTheme';
+import { parseComment, rowsLabel, splitSql, statementVerb } from '../../../lib/sqlText';
+
+// ---------------------------------------------------------------------------
+// 型
+// ---------------------------------------------------------------------------
 
 type QueryResult =
   | { kind: 'comment'; text: string }
   | { kind: 'done'; sql: string; text: string }
   | { kind: 'table'; sql: string; columns: string[]; data: CellValue[][] }
-  | { kind: 'error'; sql: string; text: string }
+  | { kind: 'error'; sql: string; text: string };
 
-const Divider = (props: { children?: string }) => <div class="ui-divider-h">{props.children ? <span>{props.children}</span> : null}</div>
+type Database = ReturnType<typeof useStore>['database'];
 
-const EXCEL_TYPES: FilePickerAcceptType[] = [{ description: 'Excel', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }]
+type ExecutionOutcome = {
+  results: QueryResult[];
+  schemaChanged: boolean;
+};
+
+// ---------------------------------------------------------------------------
+// Excel 出力
+// ---------------------------------------------------------------------------
+
+const EXCEL_FILE_NAME = 'sqlite.xlsx';
+
+const EXCEL_FILE_TYPES: FilePickerAcceptType[] = [
+  {
+    description: 'Excel',
+    accept: {
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
+    },
+  },
+];
+
+/** 保存ダイアログを開いてファイルに書き込む。保存したファイル名を返す */
+async function saveWithFilePicker(buffer: ArrayBuffer): Promise<string> {
+  const fileHandle = await window.showSaveFilePicker({
+    suggestedName: EXCEL_FILE_NAME,
+    types: EXCEL_FILE_TYPES,
+  });
+  const writer = await fileHandle.createWritable();
+
+  await writer.truncate(0);
+  await writer.write(buffer);
+  await writer.close();
+
+  return fileHandle.name;
+}
+
+/** 保存ダイアログが使えないブラウザ向けに、a タグ経由でダウンロードさせる */
+function downloadWithAnchor(buffer: ArrayBuffer): void {
+  const blob = new Blob([buffer], { type: 'octet-stream' });
+  const anchor = document.createElement('a');
+
+  anchor.href = URL.createObjectURL(blob);
+  anchor.download = EXCEL_FILE_NAME;
+  anchor.style.display = 'none';
+
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+}
 
 /** 結果をそのまま xlsx に書き出す（1 行目が列名） */
-async function exportToExcel(columns: string[], data: CellValue[][]) {
+async function exportToExcel(columns: string[], data: CellValue[][]): Promise<void> {
   try {
-    const ExcelJS = (await import('exceljs')).default
-    const workbook = new ExcelJS.Workbook()
-    const sheet = workbook.addWorksheet('SQL')
-    sheet.addRows([columns])
-    sheet.addRows(data)
-    const buffer = await workbook.xlsx.writeBuffer()
+    const ExcelJS = (await import('exceljs')).default;
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('SQL');
+
+    sheet.addRows([columns]);
+    sheet.addRows(data);
+
+    const buffer = await workbook.xlsx.writeBuffer();
+
     if (canSavePicker()) {
-      const handle = await window.showSaveFilePicker({ suggestedName: 'sqlite.xlsx', types: EXCEL_TYPES })
-      const writer = await handle.createWritable()
-      await writer.truncate(0)
-      await writer.write(buffer)
-      await writer.close()
-      message.success(`Exported to ${handle.name}`)
+      const savedFileName = await saveWithFilePicker(buffer);
+      message.success(`Exported to ${savedFileName}`);
     } else {
-      const a = document.createElement('a')
-      a.href = URL.createObjectURL(new Blob([buffer], { type: 'application/octet-binary' }))
-      a.download = 'sqlite.xlsx'
-      a.style.display = 'none'
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      message.success('Exported to sqlite.xlsx')
+      downloadWithAnchor(buffer);
+      message.success(`Exported to ${EXCEL_FILE_NAME}`);
     }
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') return
-    message.error(`Error: ${err}`)
+  } catch (error) {
+    // 保存ダイアログをユーザーがキャンセルしただけなので、何も表示しない
+    const isCancelledByUser = error instanceof DOMException && error.name === 'AbortError';
+    if (isCancelledByUser) {
+      return;
+    }
+    message.error(`Error: ${error}`);
   }
 }
+
+// ---------------------------------------------------------------------------
+// SQL の実行
+// ---------------------------------------------------------------------------
+
+/** 結果の行数が上限に達したか（上限が 0 以下なら無制限） */
+function hasReachedRowLimit(rowCount: number, maxRows: number): boolean {
+  return maxRows > 0 && rowCount >= maxRows;
+}
+
+/** テーブル定義を変える文か（変わったらスキーマ表示を更新する） */
+function isSchemaChangingStatement(sql: string): boolean {
+  return /(ALTER|CREATE|DROP)/i.test(sql);
+}
+
+/** エラーを無視して実行する（rollback など、失敗しても困らない文用） */
+function execIgnoringErrors(database: Database, sql: string): void {
+  try {
+    database.exec(sql);
+  } catch {
+    // 失敗しても何もしない
+  }
+}
+
+/** 直前の文で変更された行数を、"Inserted 3 rows" のような文字列にする */
+function describeChangedRows(database: Database, sql: string): string {
+  const queryResults = database.exec('SELECT CHANGES()');
+  const values = queryResults?.[0]?.values;
+
+  if (queryResults?.length !== 1 || values?.length !== 1) {
+    return '';
+  }
+
+  const changedRowCount = Number(values[0][0]);
+  return `${statementVerb(sql)} ${rowsLabel(changedRowCount)}`;
+}
+
+/** SQL 文を 1 つ実行して結果を返す。失敗したら例外を投げる */
+function runStatement(database: Database, sql: string, maxRows: number): QueryResult {
+  const statement = database.prepare(sql);
+  const columns = statement.getColumnNames();
+  const data: CellValue[][] = [];
+
+  // 行数の上限は「次の行を読む前」に確認する
+  while (!hasReachedRowLimit(data.length, maxRows) && statement.step()) {
+    data.push(statement.get().map(toCellValue));
+  }
+  statement.free();
+
+  // 列がない文（INSERT / UPDATE など）は変更行数だけ表示する
+  if (columns.length === 0) {
+    return { kind: 'done', sql, text: describeChangedRows(database, sql) };
+  }
+
+  return { kind: 'table', sql, columns, data };
+}
+
+/**
+ * エディタの内容を先頭から順に実行する。
+ * 実行結果は常に rollback で取り消す（確定したいときは COMMIT; を書く）
+ */
+function runAllStatements(database: Database, editorText: string): ExecutionOutcome {
+  const results: QueryResult[] = [];
+  let schemaChanged = false;
+  let maxRows = -1;
+  // 最初の SQL 文の前にトランザクションを開始したか（コメント文は数えない）
+  let transactionStarted = false;
+
+  for (const rawSql of splitSql(editorText)) {
+    const sql = rawSql.trim();
+
+    if (sql.length === 0) {
+      continue;
+    }
+
+    const comment = parseComment(sql);
+    if (comment) {
+      // "#searchmax=10;" のようなコメントで、以降の結果行数の上限を決める
+      if (comment.option?.key === 'searchmax') {
+        maxRows = parseInt(comment.option.value, 10);
+      }
+      results.push({ kind: 'comment', text: comment.text });
+      continue;
+    }
+
+    if (!database.db) {
+      results.push({ kind: 'error', sql, text: 'Error!' });
+      continue;
+    }
+
+    try {
+      if (!transactionStarted) {
+        // 先頭がコメント文でも、最初の SQL 文の前に必ずトランザクションを開始する
+        transactionStarted = true;
+        database.exec('begin immediate transaction');
+      }
+
+      results.push(runStatement(database, sql, maxRows));
+
+      if (isSchemaChangingStatement(sql)) {
+        schemaChanged = true;
+      }
+    } catch (error) {
+      // エラー後も続きの文を実行できるよう、トランザクションを張り直す
+      execIgnoringErrors(database, 'rollback');
+      execIgnoringErrors(database, 'begin immediate transaction');
+      results.push({ kind: 'error', sql, text: String(error) });
+    }
+  }
+
+  if (transactionStarted) {
+    execIgnoringErrors(database, 'rollback');
+  }
+
+  return { results, schemaChanged };
+}
+
+// ---------------------------------------------------------------------------
+// 表示用コンポーネント
+// ---------------------------------------------------------------------------
+
+const Divider = (props: { children?: string }) => (
+  <div class="ui-divider-h">{props.children ? <span>{props.children}</span> : null}</div>
+);
 
 /** SELECT の結果表。表示専用（読み取り専用）で、行数が少なければ表の高さを縮める */
 function ResultGrid(props: { columns: string[]; data: CellValue[][]; maxHeight: number }) {
-  const cols = props.columns.length
-  const rows = Math.max(1, props.data.length)
+  const columnCount = props.columns.length;
+  const hasNoRows = props.data.length === 0;
+
   // 0 行のときも 1 行ぶん（空行）を出す
-  const data = props.data.length > 0 ? props.data : [Array<CellValue>(cols).fill(null)]
-  const wanted = GRID_ROW_HEIGHT * (rows + 1) + GRID_SCROLLBAR + 2
+  const displayData = hasNoRows ? [Array<CellValue>(columnCount).fill(null)] : props.data;
+  const rowCount = displayData.length;
+
+  // 行数ぶんの高さ（ヘッダー行 + スクロールバー + 枠線 2px）
+  const heightToFitAllRows = GRID_ROW_HEIGHT * (rowCount + 1) + GRID_SCROLLBAR + 2;
+  const gridHeight = Math.min(props.maxHeight, heightToFitAllRows);
+
   return (
     <CanvasTableGrid
       options={{
-        rows,
-        cols,
-        data,
+        rows: rowCount,
+        cols: columnCount,
+        data: displayData,
         columnHeaderLabel: props.columns,
-        colWidths: estimateColWidths(props.columns, data),
+        colWidths: estimateColWidths(props.columns, displayData),
         defaultRowHeight: GRID_ROW_HEIGHT,
         headerHeight: GRID_ROW_HEIGHT,
-        headerWidth: rowHeaderWidth(rows),
+        headerWidth: rowHeaderWidth(rowCount),
       }}
       readOnly
       theme={GRID_THEME}
-      style={{ height: `${Math.min(props.maxHeight, wanted)}px`, 'min-height': '0' }}
+      style={{ height: `${gridHeight}px`, 'min-height': '0' }}
     />
-  )
+  );
 }
 
-export default function Query() {
-  const store = useStore()
-  let editor: SqlEditorInstance | undefined
-  let resultsEl!: HTMLDivElement
-  const [results, setResults] = createSignal<QueryResult[]>([])
-  const [paneHeight, setPaneHeight] = createSignal(400)
+/** 実行結果 1 件ぶんの表示 */
+function QueryResultView(props: { result: QueryResult; gridMaxHeight: number }) {
+  return (
+    <div class="query-result">
+      <Switch>
+        <Match when={props.result.kind === 'comment' && props.result}>
+          {comment => (
+            <>
+              <Divider />
+              <SqlCode sql={comment().text} />
+            </>
+          )}
+        </Match>
 
+        <Match when={props.result.kind === 'done' && props.result}>
+          {done => (
+            <>
+              <Divider>Query</Divider>
+              <SqlCode sql={done().sql} />
+              <Divider>{done().text}</Divider>
+            </>
+          )}
+        </Match>
+
+        <Match when={props.result.kind === 'table' && props.result}>
+          {table => (
+            <>
+              <Divider>Query</Divider>
+              <SqlCode sql={table().sql} />
+              <Divider>Result</Divider>
+              <div class="query-export">
+                <button
+                  class="ui-btn ui-btn-ghost"
+                  onClick={() => void exportToExcel(table().columns, table().data)}
+                >
+                  <Icon name="download" />
+                  Excel
+                </button>
+              </div>
+              <ResultGrid
+                columns={table().columns}
+                data={table().data}
+                maxHeight={props.gridMaxHeight}
+              />
+            </>
+          )}
+        </Match>
+
+        <Match when={props.result.kind === 'error' && props.result}>
+          {failure => (
+            <>
+              <Divider>Query</Divider>
+              <SqlCode sql={failure().sql} />
+              <Divider>Result</Divider>
+              <div class="query-error">{failure().text}</div>
+            </>
+          )}
+        </Match>
+      </Switch>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ページ本体
+// ---------------------------------------------------------------------------
+
+const DEFAULT_RESULTS_PANE_HEIGHT = 400;
+// 表 1 つがペインの高さを使い切らないよう、少し余白を残す
+const RESULTS_PANE_PADDING = 24;
+const MIN_GRID_HEIGHT = 120;
+
+export default function Query() {
+  const store = useStore();
+  let editor: SqlEditorInstance | undefined;
+  let resultsPaneElement!: HTMLDivElement;
+
+  const [results, setResults] = createSignal<QueryResult[]>([]);
+  const [resultsPaneHeight, setResultsPaneHeight] = createSignal(DEFAULT_RESULTS_PANE_HEIGHT);
+
+  // 結果ペインの高さを監視して、表の最大の高さに反映する
   onMount(() => {
     const observer = new ResizeObserver(entries => {
-      const h = entries[0].contentRect.height
-      if (h > 0) setPaneHeight(h)
-    })
-    observer.observe(resultsEl)
-    onCleanup(() => observer.disconnect())
-  })
-  // 表 1 つがペインの高さを使い切らないよう、少し余白を残す
-  const gridMaxHeight = () => Math.max(120, paneHeight() - 24)
-
-  const provider = () => {
-    store.version()
-    return databaseProvider(store.database)
-  }
-
-  const execQuery = () => {
-    if (!editor) return
-    const database = store.database
-    const sqlArray = splitSql(editor.getValue())
-
-    const out: QueryResult[] = []
-    let refreshTable = false
-    let maxnum = -1
-    let began = false // 最初の SQL 文の前にトランザクションを開始したか（コメント文は数えない）
-    const db = database.db
-
-    for (const sql of sqlArray) {
-      const tmpSql = sql.trim()
-      if (tmpSql.length === 0) continue
-
-      const comment = parseComment(tmpSql)
-      if (comment) {
-        if (comment.option?.key === 'searchmax') {
-          maxnum = parseInt(comment.option.value, 10)
-        }
-        out.push({ kind: 'comment', text: comment.text })
-        continue
+      const newHeight = entries[0].contentRect.height;
+      if (newHeight > 0) {
+        setResultsPaneHeight(newHeight);
       }
-      if (!db) {
-        out.push({ kind: 'error', sql: tmpSql, text: 'Error!' })
-        continue
-      }
+    });
 
-      try {
-        if (!began) {
-          // 先頭がコメント文でも、最初の SQL 文の前に必ずトランザクションを開始する
-          began = true
-          database.exec('begin immediate transaction')
-        }
-        const stmt = database.prepare(tmpSql)
-        const colHeaders = stmt.getColumnNames()
-        const data: CellValue[][] = []
-        while (stmt.step()) {
-          data.push(stmt.get().map(toCellValue))
-          if (maxnum > 0 && data.length >= maxnum) {
-            break
-          }
-        }
-        stmt.free()
-        if (/\s*(ALTER|CREATE|DROP)/i.test(tmpSql)) {
-          refreshTable = true
-        }
-        if (colHeaders.length === 0) {
-          if (data.length === 0) {
-            const res = database.exec('SELECT CHANGES()')
-            let text = ''
-            if (res && res.length == 1 && res[0].values && res[0].values.length == 1) {
-              text = `${statementVerb(tmpSql)} ${rowsLabel(Number(res[0].values[0][0]))}`
-            }
-            out.push({ kind: 'done', sql: tmpSql, text })
-          }
-        } else {
-          out.push({ kind: 'table', sql: tmpSql, columns: colHeaders, data })
-        }
-      } catch (e) {
-        try {
-          database.exec('rollback')
-        } catch {}
-        try {
-          database.exec('begin immediate transaction')
-        } catch {}
-        out.push({ kind: 'error', sql: tmpSql, text: String(e) })
-      }
+    observer.observe(resultsPaneElement);
+    onCleanup(() => observer.disconnect());
+  });
+
+  const gridMaxHeight = () => {
+    return Math.max(MIN_GRID_HEIGHT, resultsPaneHeight() - RESULTS_PANE_PADDING);
+  };
+
+  // store.version() を読むことで、スキーマが変わったら補完候補も作り直される
+  const completionProvider = () => {
+    store.version();
+    return databaseProvider(store.database);
+  };
+
+  const executeQuery = () => {
+    if (!editor) {
+      return;
     }
 
-    // 実行結果は常に取り消す（確定したいときは COMMIT; を書く）
-    if (began) {
-      try {
-        database.exec('rollback')
-      } catch {}
+    const database = store.database;
+    const outcome = runAllStatements(database, editor.getValue());
+
+    setResults(outcome.results);
+
+    if (outcome.schemaChanged) {
+      // create, drop, alter のあとは、テーブル一覧などを読み直す
+      database.refresh();
+      store.notify();
     }
-    setResults(out)
-    if (refreshTable) {
-      /// create, drop, alter
-      database.refresh()
-      store.notify()
+  };
+
+  // ツールバーのボタン用。選択範囲の前後に文字を挿入する
+  const insertIntoEditor = (before: string, after?: string) => {
+    if (!editor) {
+      return;
     }
-  }
+    insertAroundSelection(editor, before, after);
+  };
 
   return (
     <div class="query-root">
@@ -195,86 +403,46 @@ export default function Query() {
         primary={
           <div class="query-editor-pane">
             <div class="query-toolbar">
-              <button class="ui-btn ui-btn-primary" onClick={execQuery}>
+              <button class="ui-btn ui-btn-primary" onClick={executeQuery}>
                 <Icon name="play" /> Execute
               </button>
+
               <span class="ui-divider-v" />
+
               <span class="ui-btn-group">
-                <button class="ui-btn" onClick={() => editor && insertAroundSelection(editor, '#', ';')}>
+                <button class="ui-btn" onClick={() => insertIntoEditor('#', ';')}>
                   COMMENT
                 </button>
-                <button class="ui-btn" onClick={() => editor && insertAroundSelection(editor, '#searchmax=', ';')}>
+                <button class="ui-btn" onClick={() => insertIntoEditor('#searchmax=', ';')}>
                   MAXNUM
                 </button>
-                <button class="ui-btn" onClick={() => editor && insertAroundSelection(editor, 'COMMIT;')}>
+                <button class="ui-btn" onClick={() => insertIntoEditor('COMMIT;')}>
                   COMMIT
                 </button>
-                <button class="ui-btn" onClick={() => editor && insertAroundSelection(editor, 'ROLLBACK;')}>
+                <button class="ui-btn" onClick={() => insertIntoEditor('ROLLBACK;')}>
                   ROLLBACK
                 </button>
               </span>
             </div>
+
             <div class="query-editor">
-              <SqlEditor ref={e => (editor = e)} provider={provider()} onSubmit={execQuery} style={{ width: '100%', height: '100%' }} />
+              <SqlEditor
+                ref={instance => (editor = instance)}
+                provider={completionProvider()}
+                onSubmit={executeQuery}
+                style={{ width: '100%', height: '100%' }}
+              />
             </div>
           </div>
         }
         secondary={
-          <div class="query-results" ref={resultsEl}>
+          <div class="query-results" ref={resultsPaneElement}>
             <For each={results()}>
-              {result => (
-                <div class="query-result">
-                  <Switch>
-                    <Match when={result.kind === 'comment' && result}>
-                      {r => (
-                        <>
-                          <Divider />
-                          <SqlCode sql={r().text} />
-                        </>
-                      )}
-                    </Match>
-                    <Match when={result.kind === 'done' && result}>
-                      {r => (
-                        <>
-                          <Divider>Query</Divider>
-                          <SqlCode sql={r().sql} />
-                          <Divider>{r().text}</Divider>
-                        </>
-                      )}
-                    </Match>
-                    <Match when={result.kind === 'table' && result}>
-                      {r => (
-                        <>
-                          <Divider>Query</Divider>
-                          <SqlCode sql={r().sql} />
-                          <Divider>Result</Divider>
-                          <div class="query-export">
-                            <button class="ui-btn ui-btn-ghost" onClick={() => void exportToExcel(r().columns, r().data)}>
-                              <Icon name="download" />
-                              Excel
-                            </button>
-                          </div>
-                          <ResultGrid columns={r().columns} data={r().data} maxHeight={gridMaxHeight()} />
-                        </>
-                      )}
-                    </Match>
-                    <Match when={result.kind === 'error' && result}>
-                      {r => (
-                        <>
-                          <Divider>Query</Divider>
-                          <SqlCode sql={r().sql} />
-                          <Divider>Result</Divider>
-                          <div class="query-error">{r().text}</div>
-                        </>
-                      )}
-                    </Match>
-                  </Switch>
-                </div>
-              )}
+              {result => <QueryResultView result={result} gridMaxHeight={gridMaxHeight()} />}
             </For>
           </div>
         }
       />
     </div>
-  )
+  );
 }
