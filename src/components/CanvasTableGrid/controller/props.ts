@@ -157,6 +157,15 @@ export interface CanvasTableGridProps {
      */
     keyBindings?: KeyBindingMap;
     /**
+     * Ctrl++（行の挿入）が押されたときに呼ばれる。引数は現在の選択範囲（表示行）。
+     * グリッド自身は行の挿入の意味（末尾に追加するのか、DB に INSERT するのか等）を知らないので、
+     * 実際の処理は呼び出し側で行う。読み取り専用・onChange 処理中・セル編集中は呼ばれない。
+     * このプロパティを渡したときだけ Ctrl++ を奪う（渡さなければブラウザの標準動作のまま）。
+     */
+    onInsertRows?: (range: SelectionRange) => void;
+    /** Ctrl+-（行の削除）が押されたときに呼ばれる。条件・扱いは onInsertRows と同じ */
+    onDeleteRows?: (range: SelectionRange) => void;
+    /**
      * セルがダブルクリックされたときに呼ばれる（読み取り専用・onChange処理中でも呼ばれる）。
      * `false` を返すと、通常のダブルクリックによる編集開始をキャンセルできる
      * （例：独自のダイアログを開きたいとき）。それ以外の戻り値なら従来どおり編集を開始する。

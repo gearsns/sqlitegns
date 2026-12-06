@@ -49,6 +49,22 @@ export function createActions(
         requestRender();
     }
 
+    /** アクティブセルの列全体を選択する（Ctrl+Space）。アクティブセルの位置は変えない */
+    function selectActiveColumn() {
+        const { row, col } = store.activeCell();
+        store.selectColumn(col, false);
+        store.setActiveCell({ row, col });
+        requestRender();
+    }
+
+    /** アクティブセルの行全体を選択する（Shift+Space）。アクティブセルの位置は変えない */
+    function selectActiveRow() {
+        const { row, col } = store.activeCell();
+        store.selectRow(row, false);
+        store.setActiveCell({ row, col });
+        requestRender();
+    }
+
     /** 選択範囲の値を削除する（Delete/Backspace） */
     function deleteSelection() {
         if (locked()) return;
@@ -158,6 +174,8 @@ export function createActions(
         undo,
         redo,
         selectAll,
+        selectActiveColumn,
+        selectActiveRow,
         deleteSelection,
         fillDown,
         insertQuickValue,

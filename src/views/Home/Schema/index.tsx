@@ -1,11 +1,13 @@
-import { createMemo, createSignal, onCleanup, onMount, type JSX } from 'solid-js'
+import { createMemo, createSignal, onCleanup, onMount, Show, type JSX } from 'solid-js'
 import { liveQuery } from 'dexie'
 import { Menu, type MenuItem } from '../../../components/ui/Menu'
+import { ContextMenu, type ContextMenuItem } from '../../../components/ui/ContextMenu'
 import { Modal } from '../../../components/ui/Modal'
 import { Icon } from '../../../components/ui/Icon'
 import { message } from '../../../components/ui/toast'
 import { useStore } from '../../../store'
 import { canSavePicker } from '../../../lib/database'
+import { quoteIdentifier } from '../../../lib/sqlText'
 import { sqlitegns_db, sqlitegns_state_db } from '../../../store/db'
 
 interface RecentEntry {
@@ -18,9 +20,16 @@ const getItem = (label: JSX.Element, key: string, icon?: JSX.Element, children?:
 const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'AbortError'
 
 export interface SchemaProps {
-  addEdit: () => void
-  addQuery: () => void
+  addEdit: (tableName?: string) => void
+  addQuery: (sql?: string, title?: string) => void
 }
+
+/** テーブルを右クリックしたときのメニュー項目 */
+const TABLE_MENU_ITEMS: ContextMenuItem[] = [
+  { key: 'both', label: 'Open in Query + Edit', icon: <Icon name="table" /> },
+  { key: 'query', label: 'Open in Query', icon: <Icon name="console" /> },
+  { key: 'edit', label: 'Open in Edit', icon: <Icon name="edit" /> },
+]
 
 export default function Schema(props: SchemaProps) {
   const store = useStore()
@@ -29,6 +38,7 @@ export default function Schema(props: SchemaProps) {
   const [confirmLoading, setConfirmLoading] = createSignal(false)
   const [recent, setRecent] = createSignal<RecentEntry[]>([])
   const [dragOver, setDragOver] = createSignal(false)
+  const [tableMenu, setTableMenu] = createSignal<{ x: number; y: number; table: string } | null>(null)
 
   const createDB = async () => {
     await database.create()
@@ -124,6 +134,26 @@ export default function Schema(props: SchemaProps) {
     )
   })
 
+  // テーブル行だけ右クリックメニューを出す（カラム行のキーは `テーブル名.カラム名` なので、テーブル名と一致するものだけ拾う）
+  const onTableContextMenu = (key: string, e: MouseEvent) => {
+    if (!database.table_info.some(table => table.name === key)) return
+    setTableMenu({ x: e.clientX, y: e.clientY, table: key })
+  }
+
+  const onTableMenuSelect = (table: string, action: string) => {
+    const query = () => props.addQuery(`SELECT * FROM ${quoteIdentifier(table)};`, table)
+    const edit = () => props.addEdit(table)
+    // 最後に開いたタブが選ばれた状態になる（both のときは Edit）
+    if (action === 'both') {
+      query()
+      edit()
+    } else if (action === 'query') {
+      query()
+    } else if (action === 'edit') {
+      edit()
+    }
+  }
+
   const saveDB = async () => {
     setConfirmLoading(true)
     try {
@@ -193,10 +223,15 @@ export default function Schema(props: SchemaProps) {
   }
 
   return (
-    <div class="app">
-      <Menu onClick={onClick} defaultOpenKeys={['file_menu']} items={fileItems()} />
-      <Menu onClick={onClick} defaultOpenKeys={['edit_menu']} items={editItems} />
-      <Menu items={tableItems()} />
+    <div class="schema">
+      <div class="schema-menus">
+        <Menu onClick={onClick} defaultOpenKeys={['file_menu']} items={fileItems()} />
+        <Menu onClick={onClick} defaultOpenKeys={['edit_menu']} items={editItems} />
+        <Menu items={tableItems()} onContextMenu={onTableContextMenu} />
+      </div>
+      <Show when={tableMenu()} keyed>
+        {menu => <ContextMenu x={menu.x} y={menu.y} items={TABLE_MENU_ITEMS} onSelect={action => onTableMenuSelect(menu.table, action)} onClose={() => setTableMenu(null)} />}
+      </Show>
       <Modal title="Save it?" open={openSave()} onOk={saveDB} confirmLoading={confirmLoading()} onCancel={() => setSaveOpen(false)} />
       <div
         class="ui-dropzone"

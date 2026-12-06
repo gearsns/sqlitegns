@@ -18,6 +18,18 @@ export type GridAction =
   | "end"
   | "documentHome"
   | "documentEnd"
+  | "pageUp"
+  | "pageDown"
+  | "pageLeft"
+  | "pageRight"
+  | "jumpUp"
+  | "jumpDown"
+  | "jumpLeft"
+  | "jumpRight"
+  | "selectColumn"
+  | "selectRow"
+  | "insertRows"
+  | "deleteRows"
   | "deleteCell"
   | "undo"
   | "redo"
@@ -57,13 +69,33 @@ export const defaultKeyBindings: Record<GridAction, KeyBinding[]> = {
   end: [{ key: "End" }],
   documentHome: [{ key: "Home", mod: true }],
   documentEnd: [{ key: "End", mod: true }],
+  // 1画面ぶん上下へ（Shift で選択を拡張）。Alt を付けると1画面ぶん左右へ（Excel と同じ）
+  pageUp: [{ key: "PageUp", alt: false }],
+  pageDown: [{ key: "PageDown", alt: false }],
+  pageLeft: [{ key: "PageUp", alt: true }],
+  pageRight: [{ key: "PageDown", alt: true }],
+  // データのかたまりの端へジャンプ（Ctrl+矢印。Shift で選択を拡張）
+  jumpUp: [{ key: "ArrowUp", mod: true }],
+  jumpDown: [{ key: "ArrowDown", mod: true }],
+  jumpLeft: [{ key: "ArrowLeft", mod: true }],
+  jumpRight: [{ key: "ArrowRight", mod: true }],
+  // 列・行全体を選択（Ctrl+Space / Shift+Space）
+  selectColumn: [{ key: " ", mod: true, shift: false }],
+  selectRow: [{ key: " ", shift: true, mod: false }],
+  // 行の挿入・削除（Ctrl++ / Ctrl+-）。props.onInsertRows / onDeleteRows が渡されているときだけ働く。
+  // "+" は US 配列の Ctrl+Shift+= ・JIS 配列の Ctrl+Shift+;・テンキーの + のどれでも届く
+  insertRows: [{ key: "+", mod: true }],
+  deleteRows: [{ key: "-", mod: true }],
   deleteCell: [{ key: "Delete" }, { key: "Backspace" }],
   undo: [{ key: "z", mod: true, shift: false }],
   redo: [
     { key: "y", mod: true },
     { key: "z", mod: true, shift: true },
   ],
-  selectAll: [{ key: "a", mod: true }],
+  selectAll: [
+    { key: "a", mod: true },
+    { key: " ", mod: true, shift: true },
+  ],
   fillDown: [{ key: "d", mod: true }],
   insertDate: [{ key: ";", mod: true, shift: false }],
   insertTime: [

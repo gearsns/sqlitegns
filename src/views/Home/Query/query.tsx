@@ -372,7 +372,7 @@ const DEFAULT_RESULTS_PANE_HEIGHT = 400;
 const RESULTS_PANE_PADDING = 24;
 const MIN_GRID_HEIGHT = 120;
 
-export default function Query() {
+export default function Query(props: { initialSql?: string }) {
   const store = useStore();
   let editor: SqlEditorInstance | undefined;
   let resultsPaneElement!: HTMLDivElement;
@@ -460,7 +460,13 @@ export default function Query() {
 
             <div class="query-editor">
               <SqlEditor
-                ref={instance => (editor = instance)}
+                ref={instance => {
+                  editor = instance;
+                  // テーブルの右クリックから開いたときは、SQL を入れるだけ（実行は Execute / Ctrl+Enter で）
+                  if (props.initialSql) {
+                    instance.setValue(props.initialSql);
+                  }
+                }}
                 provider={completionProvider()}
                 onSubmit={executeQuery}
                 style={{ width: '100%', height: '100%' }}

@@ -49,6 +49,8 @@ const arrayToHash = (header: string[], data: unknown[]) => {
 export const canOpenPicker = () => 'showOpenFilePicker' in window
 export const canSavePicker = () => 'showSaveFilePicker' in window
 
+import { quoteIdentifier } from '../sqlText'
+
 const asBytes = (data: Uint8Array) => data as Uint8Array<ArrayBuffer>
 
 const escapeText = (value: unknown) => `'${String(value).replace(/'/g, "''")}'`
@@ -81,7 +83,7 @@ export default class Database {
         const titem = arrayToHash(tret.columns, trec)
         const tname = titem['name'] as string
         const fields_info: FieldInfo[] = []
-        for (const fret of this.db.exec(`PRAGMA TABLE_INFO('${tname}')`)) {
+        for (const fret of this.db.exec(`PRAGMA TABLE_INFO(${escapeText(tname)})`)) {
           let int_pk_num = 0
           for (const frec of fret.values) {
             const fitem = arrayToHash(fret.columns, frec) as FieldInfo
@@ -96,7 +98,7 @@ export default class Database {
           }
           // AUTOINCREMENT かどうかを確認
           if (int_pk_num == 1) {
-            for (const _ of this.db.exec(`SELECT 1 AS isAutoincrement FROM sqlite_master WHERE tbl_name='${tname}' AND sql LIKE '% AUTOINCREMENT%'`)) {
+            for (const _ of this.db.exec(`SELECT 1 AS isAutoincrement FROM sqlite_master WHERE tbl_name=${escapeText(tname)} AND sql LIKE '% AUTOINCREMENT%'`)) {
               for (const field of fields_info) {
                 if (field.pk == 1) {
                   field.isAutoincrement = true
@@ -251,7 +253,7 @@ export default class Database {
     const key_conditions = (keys: Record<string, unknown>) =>
       Object.keys(keys).map(name => {
         const column = columns_map[name]
-        return `${name}=${get_sql_value(column.type, keys[name], !column.notnull)}`
+        return `${quoteIdentifier(name)}=${get_sql_value(column.type, keys[name], !column.notnull)}`
       })
 
     const create_insert_sql = (item: BatchItem) => {
@@ -260,11 +262,11 @@ export default class Database {
       const value_list: string[] = []
       for (const c of columns) {
         if (!c.isAutoincrement) {
-          field_list.push(c.name)
+          field_list.push(quoteIdentifier(c.name))
           value_list.push(get_sql_value(c.type, item_data[c.name], !c.notnull))
         }
       }
-      return `insert into ${tableName} (${field_list.join(',')}) values (${value_list.join(',')})`
+      return `insert into ${quoteIdentifier(tableName)} (${field_list.join(',')}) values (${value_list.join(',')})`
     }
     const create_update_sql = (item: BatchItem) => {
       const item_data = item.data ?? {}
@@ -274,15 +276,15 @@ export default class Database {
       for (const column_name of Object.keys(item_data)) {
         const column = columns_map[column_name]
         if (!column.isAutoincrement) {
-          value_list.push(`${column_name}=${get_sql_value(column.type, item_data[column_name], !column.notnull)}`)
+          value_list.push(`${quoteIdentifier(column_name)}=${get_sql_value(column.type, item_data[column_name], !column.notnull)}`)
         }
       }
-      return `update ${tableName} set ${value_list.join(',')} where ${key_conditions(item_keys).join(' and ')}`
+      return `update ${quoteIdentifier(tableName)} set ${value_list.join(',')} where ${key_conditions(item_keys).join(' and ')}`
     }
     const create_delete_sql = (item: BatchItem) => {
       const item_keys = item.keys ?? {}
       if (Object.keys(item_keys).length == 0) return ''
-      return `delete from ${tableName} where ${key_conditions(item_keys).join(' and ')}`
+      return `delete from ${quoteIdentifier(tableName)} where ${key_conditions(item_keys).join(' and ')}`
     }
 
     for (const item of data) {

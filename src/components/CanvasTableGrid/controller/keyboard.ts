@@ -36,7 +36,7 @@ export function createKeyboard(
     const { props, store } = ctx;
     const { editor, actions, navigation, dropdown, copied, changes, rowDrag, search } = deps;
     const { locked } = changes;
-    const { moveActive, moveActiveTo } = navigation;
+    const { moveActive, moveActiveTo, movePage, movePageHorizontal, jumpToEdge } = navigation;
 
     const keyBindings = createMemo(() => mergeKeyBindings(props.keyBindings));
 
@@ -170,18 +170,67 @@ export function createKeyboard(
                 actions.fillDown();
                 return;
             }
-            if (is("documentHome")) {
-                // ワークシートの先頭 (A1) セルへ移動
+            // 行の挿入・削除（Ctrl++ / Ctrl+-）。ハンドラがあるときだけ奪い、ブラウザのズームなどを邪魔しない
+            if (is("insertRows") && props.onInsertRows) {
                 e.preventDefault();
-                moveActiveTo(0, 0, false);
+                if (!locked()) props.onInsertRows(store.selection().range);
+                return;
+            }
+            if (is("deleteRows") && props.onDeleteRows) {
+                e.preventDefault();
+                if (!locked()) props.onDeleteRows(store.selection().range);
+                return;
+            }
+            if (is("selectColumn")) {
+                e.preventDefault();
+                actions.selectActiveColumn();
+                return;
+            }
+            if (is("selectRow")) {
+                e.preventDefault();
+                actions.selectActiveRow();
+                return;
+            }
+            if (is("documentHome")) {
+                // ワークシートの先頭 (A1) セルへ移動。Ctrl+Shift+Home なら選択を拡張する
+                e.preventDefault();
+                moveActiveTo(0, 0, e.shiftKey);
                 return;
             }
             if (is("documentEnd")) {
-                // データが入っている最も右・最も下のセルへ移動
+                // データが入っている最も右・最も下のセルへ移動。Ctrl+Shift+End なら選択を拡張する
                 e.preventDefault();
                 const used = store.findUsedRange();
-                moveActiveTo(used.row, used.col, false);
+                moveActiveTo(used.row, used.col, e.shiftKey);
                 return;
+            }
+
+            // PageUp / PageDown: 1画面ぶん上下へ（Alt を付けると左右へ）。Shift で選択を拡張
+            if (is("pageUp") || is("pageDown")) {
+                e.preventDefault();
+                movePage(is("pageDown") ? 1 : -1, e.shiftKey);
+                return;
+            }
+            if (is("pageLeft") || is("pageRight")) {
+                e.preventDefault();
+                movePageHorizontal(is("pageRight") ? 1 : -1, e.shiftKey);
+                return;
+            }
+
+            // Ctrl+矢印: データのかたまりの端へジャンプ。Shift で選択を拡張
+            const jumpMap: Partial<Record<GridAction, [number, number]>> = {
+                jumpUp: [-1, 0],
+                jumpDown: [1, 0],
+                jumpLeft: [0, -1],
+                jumpRight: [0, 1],
+            };
+            for (const action in jumpMap) {
+                if (is(action as GridAction)) {
+                    e.preventDefault();
+                    const [dr, dc] = jumpMap[action as GridAction]!;
+                    jumpToEdge(dr, dc, e.shiftKey);
+                    return;
+                }
             }
 
             const arrowMap: Partial<Record<GridAction, [number, number]>> = {

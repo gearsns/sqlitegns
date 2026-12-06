@@ -26,7 +26,7 @@ export default function Home() {
             initialSize="255px"
             primary={
               <div class="placeholder _1">
-                <Schema addEdit={() => queryArea?.addEdit()} addQuery={() => queryArea?.addQuery()} />
+                <Schema addEdit={tableName => queryArea?.addEdit(tableName)} addQuery={(sql, title) => queryArea?.addQuery(sql, title)} />
               </div>
             }
             secondary={

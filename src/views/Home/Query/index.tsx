@@ -5,13 +5,19 @@ import Edit from './edit'
 import './index.css'
 
 export interface QueryAreaApi {
-  addQuery: () => void
-  addEdit: () => void
+  /** sql を渡すと、その SQL を入れた状態でタブを開く（実行はしない） */
+  addQuery: (sql?: string, title?: string) => void
+  /** tableName を渡すと、テーブル名を入れた状態でタブを開く（検索はしない） */
+  addEdit: (tableName?: string) => void
 }
 
 interface Tab {
   key: string
   kind: 'query' | 'edit'
+  /** タブ名に添える名前（テーブル名） */
+  title?: string
+  /** 開いた直後に使う値（Query: SQL / Edit: テーブル名） */
+  initial?: string
 }
 
 /** Query / Edit のタブ領域。閉じるまでタブの中身は作ったまま（非表示にするだけ）で、結果や入力を保つ */
@@ -20,9 +26,9 @@ export default function QueryArea(props: { ref?: (api: QueryAreaApi) => void }) 
   const [activeKey, setActiveKey] = createSignal<string | undefined>()
   let seq = 0
 
-  const add = (kind: Tab['kind']) => {
+  const add = (kind: Tab['kind'], initial?: string, title?: string) => {
     const key = `newTab${seq++}`
-    setTabs(list => [...list, { key, kind }])
+    setTabs(list => [...list, { key, kind, initial, title }])
     setActiveKey(key)
   }
 
@@ -36,7 +42,10 @@ export default function QueryArea(props: { ref?: (api: QueryAreaApi) => void }) 
     setTabs(next)
   }
 
-  props.ref?.({ addQuery: () => add('query'), addEdit: () => add('edit') })
+  props.ref?.({
+    addQuery: (sql, title) => add('query', sql, title),
+    addEdit: tableName => add('edit', tableName, tableName),
+  })
 
   return (
     <div class="ui-tabs">
@@ -45,7 +54,7 @@ export default function QueryArea(props: { ref?: (api: QueryAreaApi) => void }) 
           {tab => (
             <li class="ui-tab" classList={{ 'ui-tab-active': tab.key === activeKey() }} role="tab" onClick={() => setActiveKey(tab.key)}>
               <Icon name={tab.kind === 'query' ? 'console' : 'edit'} />
-              {tab.kind === 'query' ? 'Query' : 'Edit'}
+              <span class="ui-tab-label">{tab.title ? `${tab.kind === 'query' ? 'Query' : 'Edit'}: ${tab.title}` : tab.kind === 'query' ? 'Query' : 'Edit'}</span>
               <span
                 class="ui-tab-close"
                 title="Close"
@@ -64,8 +73,8 @@ export default function QueryArea(props: { ref?: (api: QueryAreaApi) => void }) 
         <For each={tabs()}>
           {tab => (
             <div class="ui-tab-pane" style={{ display: tab.key === activeKey() ? 'block' : 'none' }}>
-              <Show when={tab.kind === 'query'} fallback={<Edit />}>
-                <Query />
+              <Show when={tab.kind === 'query'} fallback={<Edit initialTable={tab.initial} />}>
+                <Query initialSql={tab.initial} />
               </Show>
             </div>
           )}

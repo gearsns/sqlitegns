@@ -13,6 +13,8 @@ export interface MenuProps {
   /** 最初から開いておくサブメニューの key */
   defaultOpenKeys?: string[]
   onClick?: (key: string) => void
+  /** 項目を右クリックしたとき。渡すとブラウザ標準のメニューは出さない */
+  onContextMenu?: (key: string, e: MouseEvent) => void
 }
 
 /** antd の <Menu mode="inline"> 相当（サブメニューの開閉と、項目クリックの通知だけ） */
@@ -25,6 +27,12 @@ export function Menu(props: MenuProps) {
       return next
     })
 
+  const handleContextMenu = (key: string, e: MouseEvent) => {
+    if (!props.onContextMenu) return
+    e.preventDefault()
+    props.onContextMenu(key, e)
+  }
+
   const renderItems = (items: MenuItem[], depth: number): JSX.Element => (
     <For each={items}>
       {item => (
@@ -32,7 +40,7 @@ export function Menu(props: MenuProps) {
           <Show
             when={item.children}
             fallback={
-              <div class="ui-menu-item" style={{ 'padding-left': `${12 + depth * 20}px` }} onClick={() => props.onClick?.(item.key)}>
+              <div class="ui-menu-item" style={{ 'padding-left': `${12 + depth * 20}px` }} onClick={() => props.onClick?.(item.key)} onContextMenu={e => handleContextMenu(item.key, e)}>
                 <Show when={item.icon}>
                   <span class="ui-menu-icon">{item.icon}</span>
                 </Show>
@@ -42,7 +50,7 @@ export function Menu(props: MenuProps) {
           >
             {children => (
               <>
-                <div class="ui-menu-item ui-menu-submenu-title" style={{ 'padding-left': `${12 + depth * 20}px` }} onClick={() => toggle(item.key)}>
+                <div class="ui-menu-item ui-menu-submenu-title" style={{ 'padding-left': `${12 + depth * 20}px` }} onClick={() => toggle(item.key)} onContextMenu={e => handleContextMenu(item.key, e)}>
                   <Show when={item.icon}>
                     <span class="ui-menu-icon">{item.icon}</span>
                   </Show>

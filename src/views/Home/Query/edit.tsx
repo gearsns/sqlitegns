@@ -5,6 +5,7 @@ import {
   drawCellBackground,
   type CellRenderContext,
   type CellValue,
+  type GridController,
   type GridStore,
 } from '../../../components/CanvasTableGrid';
 import { SqlEditor, insertAroundSelection, type SqlEditorInstance } from '../../../components/sql-editor/SqlEditor';
@@ -17,7 +18,7 @@ import type { BatchItem, FieldInfo } from '../../../lib/database';
 import { databaseProvider } from '../../../lib/schemaProvider';
 import { estimateColWidths, sameValue, toCellValue } from '../../../lib/cells';
 import { GRID_ROW_HEIGHT, GRID_THEME, rowHeaderWidth } from '../../../lib/gridTheme';
-import { parseComment, splitSql } from '../../../lib/sqlText';
+import { parseComment, quoteIdentifier, splitSql } from '../../../lib/sqlText';
 
 // ---- 見た目（Handsontable 版の CSS: modified / addrow / remove / readonly / newrow / nullvalue 相当） ----
 const COLOR_MODIFIED = '#ffefd5'; // papayawhip
@@ -63,14 +64,15 @@ interface EditMessageView {
 }
 type EditView = EditGridView | EditMessageView;
 
-export default function Edit() {
+export default function Edit(props: { initialTable?: string }) {
   const store = useStore();
-  const [tablename, setTablename] = createSignal('');
+  const [tablename, setTablename] = createSignal(props.initialTable ?? '') // 右クリックから開いたときはテーブル名を入れるだけ（検索は Search / Ctrl+Enter で）;
   const [view, setView] = createSignal<EditView | null>(null);
   const [comment, setComment] = createSignal<JSX.Element>('');
   const [committing, setCommitting] = createSignal(false);
   let editor: SqlEditorInstance | undefined;
   let gridStore: GridStore | undefined;
+  let gridCtrl: GridController | undefined;
 
   const gridView = createMemo(() => {
     const currentView = view();
@@ -115,7 +117,7 @@ export default function Edit() {
 
     if (text.trim().length == 0) {
       try {
-        for (const tret of database.exec(`select * from ${tableName}`)) {
+        for (const tret of database.exec(`select * from ${quoteIdentifier(tableName)}`)) {
           for (const row of tret.values) {
             data.push(row.map(toCellValue));
           }
@@ -136,7 +138,7 @@ export default function Edit() {
         continue;
       }
       try {
-        const stmt = database.prepare(`select * from ${tableName} ${tmpSql}`);
+        const stmt = database.prepare(`select * from ${quoteIdentifier(tableName)} ${tmpSql}`);
         while (stmt.step()) {
           data.push(stmt.get().map(toCellValue));
           if (maxnum > 0 && data.length >= maxnum) {
@@ -297,6 +299,15 @@ export default function Edit() {
       );
     }
 
+    /** 末尾に空行を1行追加し、そこへ移動する（INSERT ボタン・Ctrl++） */
+    const insertRow = () => {
+      const gs = gridStore;
+      if (!gs) { return; }
+      if (gs.insertRows(1)) {
+        gridCtrl?.jumpToCell(gs.totalRows - 1, gs.activeCell().col);
+      }
+    }
+
     const cellRenderer = (cellContext: CellRenderContext) => {
       if (cellContext.col === deleteCol) {
         drawCellBackground(cellContext);
@@ -333,10 +344,10 @@ export default function Edit() {
               <button class="ui-btn ui-btn-danger" onClick={() => gridStore?.redo()}>
                 <Icon name="redo" /> REDO
               </button>
-              <button class="ui-btn ui-btn-danger" onClick={() => gridStore?.insertRows(1)}>
+              <button class="ui-btn ui-btn-danger" title="末尾に行を追加する（Ctrl++）" onClick={insertRow}>
                 <Icon name="insertRow" /> INSERT
               </button>
-              <button class="ui-btn ui-btn-danger" title="選択中の行の削除フラグを切り替える（delete? 列のダブルクリックでも切り替えられる）" onClick={toggleDeleteSelected}>
+              <button class="ui-btn ui-btn-danger" title="選択中の行の削除フラグを切り替える（Ctrl+- / delete? 列のダブルクリックでも切り替えられる）" onClick={toggleDeleteSelected}>
                 <Icon name="trash" /> DELETE
               </button>
             </span>
@@ -361,6 +372,9 @@ export default function Edit() {
             readOnly={!currentView.hasUniqueKey}
             theme={GRID_THEME}
             refStore={s => (gridStore = s)}
+            ref={c => (gridCtrl = c)}
+            onInsertRows={insertRow}
+            onDeleteRows={toggleDeleteSelected}
             cellRenderer={cellRenderer}
             getCellFormat={(row, col, { value }) => {
               const failed = currentView.errors().has(row);

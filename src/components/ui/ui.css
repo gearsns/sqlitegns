@@ -54,6 +54,12 @@
 .ui-autocomplete-list li { padding: 5px 12px; border-radius: 4px; cursor: pointer; font-size: 14px; }
 .ui-autocomplete-list li:hover, .ui-autocomplete-list li.ui-autocomplete-active { background: var(--ui-bg-hover); }
 
+/* ---- ContextMenu ---- */
+.ui-contextmenu { position: fixed; z-index: 1000; min-width: 180px; margin: 0; padding: 4px; list-style: none; color: var(--ui-text); font-size: 14px; background: #fff; border-radius: 8px; box-shadow: 0 6px 16px rgba(0,0,0,.08), 0 3px 6px -4px rgba(0,0,0,.12), 0 9px 28px 8px rgba(0,0,0,.05); }
+.ui-contextmenu-item { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-radius: 4px; cursor: pointer; user-select: none; white-space: nowrap; }
+.ui-contextmenu-item:hover { background: var(--ui-bg-hover); }
+.ui-tab-label { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+
 /* ---- Menu ---- */
 .ui-menu { list-style: none; margin: 0; padding: 0; color: var(--ui-text); font-size: 14px; }
 .ui-menu-sub { background: rgba(0,0,0,.02); }
