@@ -128,6 +128,11 @@ function hasReachedRowLimit(rowCount: number, maxRows: number): boolean {
   return maxRows > 0 && rowCount >= maxRows;
 }
 
+/** トランザクションを終わらせる文か（COMMIT / END / ROLLBACK。ROLLBACK TO は終わらないので除く） */
+function isTransactionEndingStatement(sql: string): boolean {
+  return /^\s*(commit|end|rollback)(\s+transaction)?\s*;?\s*$/i.test(sql);
+}
+
 /** テーブル定義を変える文か（変わったらスキーマ表示を更新する） */
 function isSchemaChangingStatement(sql: string): boolean {
   return /(ALTER|CREATE|DROP)/i.test(sql);
@@ -177,7 +182,7 @@ function runStatement(database: Database, sql: string, maxRows: number): QueryRe
 
 /**
  * エディタの内容を先頭から順に実行する。
- * 実行結果は常に rollback で取り消す（確定したいときは COMMIT; を書く）
+ * 実行結果は常に rollback で取り消す（確定したいときは COMMIT; を書く。COMMIT; の後ろの文は新しいトランザクションに入る）
  */
 function runAllStatements(database: Database, editorText: string): ExecutionOutcome {
   const results: QueryResult[] = [];
@@ -224,6 +229,11 @@ function runAllStatements(database: Database, editorText: string): ExecutionOutc
       results.push(result);
       if (result.kind === 'table') {
         captureResult(placeholders, result.columns, result.data);
+      }
+
+      // COMMIT / ROLLBACK のあとも autocommit にならないよう、トランザクションを張り直す
+      if (isTransactionEndingStatement(sql)) {
+        database.exec('begin immediate transaction');
       }
 
       if (isSchemaChangingStatement(sql)) {
