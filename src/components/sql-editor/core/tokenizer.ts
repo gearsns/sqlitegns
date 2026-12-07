@@ -3,7 +3,7 @@
 import { KEYWORD_SET } from './constants';
 import {
   BLOCK_COMMENT, DOLLAR_TAG, LINE_COMMENT, NOT_AFTER_WORD,
-  QUOTED_NAME, SINGLE_QUOTED, WORD_START,
+  QUOTED_NAME, REM_COMMENT, SINGLE_QUOTED, WORD_START,
 } from './patterns';
 import type { Token, TokenKind } from './types';
 
@@ -21,7 +21,7 @@ const MAX_TOKENIZE_LENGTH = 3000;
  * 名前つきグループ(comment, string, …)のどれに一致したかで種類を決める。
  */
 const TOKEN_PATTERN = new RegExp([
-  `(?<comment>${LINE_COMMENT}|${BLOCK_COMMENT})`,
+  `(?<comment>${REM_COMMENT}|${LINE_COMMENT}|${BLOCK_COMMENT})`,
   `(?<string>${SINGLE_QUOTED})`,
   `(?<quotedName>${QUOTED_NAME})`,
   String.raw`(?<number>\d+(?:\.\d+)?)`,
@@ -37,7 +37,7 @@ const TOKEN_PATTERN = new RegExp([
  * 行コメントとバッククォートの名前は、その中の引用符を読み飛ばすために含めてある。
  */
 const OPENING_PATTERN = new RegExp(
-  [LINE_COMMENT, String.raw`\/\*`, `'`, `"`, '`[^`]*`?', NOT_AFTER_WORD + DOLLAR_TAG].join('|'),
+  [REM_COMMENT, LINE_COMMENT, String.raw`\/\*`, `'`, `"`, '`[^`]*`?', NOT_AFTER_WORD + DOLLAR_TAG].join('|'),
   'g',
 );
 
@@ -203,7 +203,8 @@ export function inLiteral(prefix: string, startState: OpenState): boolean {
   if (endState && endState !== '"') return true;
 
   const isLineComment = (token: Token) =>
-    token.kind === 'comment' && (prefix.startsWith('--', token.start) || prefix[token.start] === '#');
+    token.kind === 'comment' &&
+    (prefix.startsWith('--', token.start) || prefix[token.start] === '#' || /^[ \t]*rem(?=\s|$)/i.test(prefix.slice(token.start)));
   return tokenize(prefix, startState).some(isLineComment);
 }
 

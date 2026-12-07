@@ -16,6 +16,12 @@ export const NOT_AFTER_WORD = String.raw`(?<![\w\u0080-\uffff$])`;
  */
 export const LINE_COMMENT = String.raw`--.*|#(?!>).*`;
 
+/**
+ * 行頭の `REM`(SQL*Plus 流の行コメント)。行頭の空白は許し、REM のあとは空白か行末。行末までがコメント。
+ * `^` を使うので、1 行の文字列の先頭(index 0)から読むときだけ一致する(行の途中の REM は、列名などかもしれないので対象外)。
+ */
+export const REM_COMMENT = String.raw`^[ \t]*[Rr][Ee][Mm](?=\s|$).*`;
+
 /** 複数行コメント。閉じがなければ末尾まで */
 export const BLOCK_COMMENT = String.raw`\/\*[\s\S]*?(?:\*\/|$)`;
 

@@ -15,13 +15,17 @@ interface RecentEntry {
   name: string
 }
 
-const getItem = (label: JSX.Element, key: string, icon?: JSX.Element, children?: MenuItem[]): MenuItem => ({ key, label, icon, children })
+const getItem = (label: JSX.Element, key: string, icon?: JSX.Element, children?: MenuItem[], extra?: Partial<MenuItem>): MenuItem => ({ key, label, icon, children, ...extra })
 
 const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'AbortError'
 
 export interface SchemaProps {
   addEdit: (tableName?: string) => void
   addQuery: (sql?: string, title?: string) => void
+  /** テーブル名・カラム名を、いま開いている SQL エディタに貼り付ける（ダブルクリック） */
+  insertText: (text: string) => void
+  /** Memo タブ（保存したクエリの一覧）を開く */
+  openMemo: () => void
 }
 
 /** テーブルを右クリックしたときのメニュー項目 */
@@ -113,6 +117,7 @@ export default function Schema(props: SchemaProps) {
     getItem('Edit', 'edit_menu', <Icon name="menu" />, [
       getItem('Query', 'query', <Icon name="console" />),
       getItem('Edit', 'edit', <Icon name="edit" />),
+      getItem('Memo', 'memo', <Icon name="note" />),
     ]),
   ]
 
@@ -128,8 +133,13 @@ export default function Schema(props: SchemaProps) {
           // NULL,INTEGER,REAL,TEXT,BLOB
           const icon = <Icon name={field.pk == 1 ? 'key' : 'tag'} />
           const label = field.type && field.type.length > 0 ? `${field.name} [${field.type}]` : field.name
-          return getItem(<span>{label}</span>, `${table.name}.${field.name}`, icon)
+          // ダブルクリック / ドラッグで貼り付けるのはカラム名。Shift を押していると `テーブル名.カラム名`
+          return getItem(<span>{label}</span>, `${table.name}.${field.name}`, icon, undefined, {
+            text: quoteIdentifier(field.name),
+            altText: `${quoteIdentifier(table.name)}.${quoteIdentifier(field.name)}`,
+          })
         }),
+        { text: quoteIdentifier(table.name) },
       ),
     )
   })
@@ -192,6 +202,9 @@ export default function Schema(props: SchemaProps) {
       case 'query':
         props.addQuery()
         break
+      case 'memo':
+        props.openMemo()
+        break
       default: {
         const m = key.match(/^file:\/\/\/(.*)/)
         if (m) void openDB(m[1])
@@ -227,7 +240,7 @@ export default function Schema(props: SchemaProps) {
       <div class="schema-menus">
         <Menu onClick={onClick} defaultOpenKeys={['file_menu']} items={fileItems()} />
         <Menu onClick={onClick} defaultOpenKeys={['edit_menu']} items={editItems} />
-        <Menu items={tableItems()} onContextMenu={onTableContextMenu} />
+        <Menu items={tableItems()} onContextMenu={onTableContextMenu} onItemDoubleClick={(item, e) => props.insertText(e.shiftKey && item.altText ? item.altText : item.text!)} />
       </div>
       <Show when={tableMenu()} keyed>
         {menu => <ContextMenu x={menu.x} y={menu.y} items={TABLE_MENU_ITEMS} onSelect={action => onTableMenuSelect(menu.table, action)} onClose={() => setTableMenu(null)} />}

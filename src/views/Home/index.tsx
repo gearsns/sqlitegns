@@ -13,7 +13,11 @@ export default function Home() {
     <div class="home">
       <header class="home-header">
         <img src={logoimage} alt="" /> <h1>sqlitegns</h1>
+        <span class="home-version">v{__APP_VERSION__}</span>
         <span class="source_link">
+          <a href="./help.html" target="_blank" rel="noopener" class="home-help-link">
+            ヘルプ
+          </a>
           <a href="https://github.com/gearsns/sqlitegns" aria-label="GitHub">
             <Icon name="github" size={24} />
           </a>
@@ -26,7 +30,7 @@ export default function Home() {
             initialSize="255px"
             primary={
               <div class="placeholder _1">
-                <Schema addEdit={tableName => queryArea?.addEdit(tableName)} addQuery={(sql, title) => queryArea?.addQuery(sql, title)} />
+                <Schema addEdit={tableName => queryArea?.addEdit(tableName)} addQuery={(sql, title) => queryArea?.addQuery(sql, title)} insertText={text => queryArea?.insertText(text)} openMemo={() => queryArea?.openMemo()} />
               </div>
             }
             secondary={

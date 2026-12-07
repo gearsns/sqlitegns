@@ -1,19 +1,53 @@
 // エディタのテキストを「;」区切りの文に分け、コメント文を判別する。Query / Edit 共通。
 
-const SPLIT_RE = /(^\s*REM(?:\n|\s.*?(?:\n|$)))|('(?:\.|(?:\')|[^\''\n])*')|("(?:\.|(?:\")|[^\""\n])*")|;/gi
+// 文を区切るために、左から順に拾うもの。上にあるものほど優先する（同じ位置から始まる場合）。
+//   rem   … 行頭の REM（行末まで）
+//   hash  … # から行末まで（#> は PostgreSQL の演算子なので除く。エディタの色分けと同じ）
+//   keep  … -- の行コメント / /* */ / 文字列リテラル。中の「;」「#」は何もせず、そのまま文に残す
+//   semi  … 文の区切り「;」
+// 文字列リテラルの「''」は 1 文字の「'」。1 行の中で閉じたものだけを対象にする（ダブルクォートも同様）。
+// 以前は「'」1 つだけでも文字列の途中として許していたため、同じ行に文字列を含む文を 2 つ書くと、
+// 最初の「'」から行の最後の「'」までが 1 つの文字列になり、間の「;」で分割されなかった。
+const TOKEN_RE = new RegExp(
+  [
+    String.raw`(?<rem>^[ \t]*REM(?=\s|$).*)`,
+    String.raw`(?<hash>#(?!>).*)`,
+    String.raw`(?<keep>--.*|\/\*[\s\S]*?(?:\*\/|(?![\s\S]))|'(?:''|[^'\n])*'|"(?:""|[^"\n])*")`,
+    String.raw`(?<semi>;)`,
+  ].join('|'),
+  'gim',
+)
 
-/** 文字列リテラルの中の「;」は区切りにせず、先頭の REM 行は「#コメント」に変えて分割する */
+/**
+ * エディタのテキストを「;」区切りの文に分ける。
+ * - 文字列リテラル・/* *\/・-- コメントの中の「;」は区切りにしない。
+ * - 「#」と行頭の「REM」は行末までのコメント。文と文のあいだにあれば 1 つのコメント文にし、
+ *   文の途中（SELECT a, # 説明 ⏎ b …）にあれば捨てる。コメントの行末の「;」は取り除く。
+ */
 export function splitSql(text: string): string[] {
-  return text
-    .replace(SPLIT_RE, (match, rem) => {
-      if (match == ';') {
-        return '\0'
-      } else if (rem) {
-        return `#${match.trimEnd()}\0`
+  const statements: string[] = []
+  let current = ''
+  let last = 0
+
+  for (const match of text.matchAll(TOKEN_RE)) {
+    current += text.slice(last, match.index)
+    last = match.index + match[0].length
+    const { rem, hash, semi } = match.groups!
+
+    if (semi !== undefined) {
+      statements.push(current)
+      current = ''
+    } else if (rem !== undefined || hash !== undefined) {
+      if (current.trim() === '') {
+        statements.push(match[0].trim().replace(/[\s;]+$/, ''))
+        current = ''
       }
-      return match
-    })
-    .split('\0')
+    } else {
+      current += match[0]
+    }
+  }
+  statements.push(current + text.slice(last))
+  return statements
 }
 
 export interface ParsedComment {
@@ -25,7 +59,7 @@ export interface ParsedComment {
 
 /** コメント文（#... または REM ...）なら中身を返す。通常の SQL なら null */
 export function parseComment(sql: string): ParsedComment | null {
-  const m = /^\s*(?:#|REM)([\s\S]*)/i.exec(sql)
+  const m = /^\s*(?:#|REM\b)([\s\S]*)/i.exec(sql)
   if (!m) return null
   const m1 = /^(.*?)=(.*)$/.exec(m[1])
   return {

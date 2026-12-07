@@ -1,0 +1,27 @@
+:root { color-scheme: light dark; }
+body { margin: 0; font-family: system-ui, "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif; line-height: 1.75; color: #222; background: #fff; }
+.help-layout { display: flex; align-items: flex-start; max-width: 1100px; margin: 0 auto; }
+.help-toc { position: sticky; top: 0; flex: 0 0 240px; max-height: 100vh; overflow: auto; padding: 24px 16px; box-sizing: border-box; font-size: 14px; }
+.help-toc-title { font-weight: bold; margin-bottom: 8px; }
+.help-toc a { display: block; padding: 3px 0; color: #1a56b0; text-decoration: none; }
+.help-toc a:hover { text-decoration: underline; }
+.help-content { flex: 1; min-width: 0; padding: 24px 24px 80px; }
+.help-content h1 { font-size: 26px; margin-top: 0; }
+.help-content h2 { font-size: 21px; margin-top: 2.2em; padding-bottom: 4px; border-bottom: 1px solid #ccc; scroll-margin-top: 12px; }
+.help-content h3 { font-size: 17px; margin-top: 1.8em; scroll-margin-top: 12px; }
+.help-content table { border-collapse: collapse; margin: 1em 0; display: block; overflow-x: auto; }
+.help-content th, .help-content td { border: 1px solid #ccc; padding: 6px 10px; vertical-align: top; }
+.help-content th { background: #f3f4f6; }
+.help-content code { background: #f1f3f5; padding: 1px 5px; border-radius: 3px; font-size: 0.92em; }
+.help-content pre { background: #f1f3f5; padding: 12px; border-radius: 6px; overflow-x: auto; }
+.help-content pre code { background: none; padding: 0; }
+.help-content blockquote { margin: 1em 0; padding: 4px 16px; border-left: 4px solid #e0a000; background: #fff8e6; }
+@media (max-width: 760px) { .help-layout { display: block; } .help-toc { position: static; max-height: none; } }
+@media (prefers-color-scheme: dark) {
+  body { color: #ddd; background: #1e1e1e; }
+  .help-toc a { color: #7fb0ff; }
+  .help-content h2, .help-content th, .help-content td { border-color: #444; }
+  .help-content th { background: #2a2a2a; }
+  .help-content code, .help-content pre { background: #2a2a2a; }
+  .help-content blockquote { background: #332b14; }
+}

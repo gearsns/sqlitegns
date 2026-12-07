@@ -35,9 +35,12 @@ export function createEditor(
     /** IME で変換中か。変換中はナビゲーションキーを奪わない（keyboard.ts が参照する） */
     let composing = false;
     const isComposing = () => composing;
+    /** この編集中に、実際に入力（キー・IME・候補の選択）があったか。空で確定したときの NULL / 空文字の判定に使う */
+    let dirty = false;
 
     function beginEdit(caretIndex?: number) {
         if (locked()) return; // onChange 処理中は編集開始を禁止
+        dirty = false;
         const target = store.activeCell();
         store.setEditingCell(target);
         const raw = store.getCell(target.row, target.col);
@@ -58,7 +61,16 @@ export function createEditor(
         const dataRow = store.dataRowOf(editing.row); // onChange にはデータ行を渡す
         const text = els.input.value;
         const prev = store.getCell(editing.row, editing.col);
-        const nextValue: CellValue = text === "" ? null : coerceValue(text, store.getFormat(editing.row, editing.col));
+        let nextValue: CellValue;
+        if (text !== "") {
+            nextValue = coerceValue(text, store.getFormat(editing.row, editing.col));
+        } else if (!props.distinguishNull) {
+            nextValue = null;
+        } else {
+            // 何も入力せず確定したなら元の値のまま（NULL は NULL、"" は ""）。入力を消して確定したなら空文字
+            nextValue = dirty ? "" : prev;
+        }
+        dirty = false;
         // 先に編集状態を抜けてカーソルを移動する（値の反映自体は同期的に完了している）。
         // onChange の完了を待つのは「次の編集を許可するタイミング」だけでよい。
         store.setEditingCell(null);
@@ -73,6 +85,7 @@ export function createEditor(
     }
 
     function cancelEdit() {
+        dirty = false;
         store.setEditingCell(null);
         dropdown.close();
         els.input.value = "";
@@ -86,12 +99,14 @@ export function createEditor(
     /** ドロップダウンの選択肢をクリック／Enter/Tabで確定する */
     function selectDropdownOption(opt: DropdownOption, moveRow: number, moveCol: number) {
         els.input.value = opt.value == null ? "" : String(opt.value);
+        dirty = true;
         commitEdit(moveRow, moveCol);
     }
 
     // ---------- 裏の input のイベント（直接入力・IME） ----------
     function handleInput() {
         if (locked()) return; // onChange 処理中は編集開始を禁止
+        dirty = true;
         if (!store.editingCell() && els.input.value !== "") {
             // 直接入力（IME含む）でセル編集を開始
             const target = store.activeCell();
@@ -115,6 +130,7 @@ export function createEditor(
 
     function handleCompositionEnd() {
         composing = false;
+        dirty = true;
         dropdown.setEditText(els.input.value);
     }
 

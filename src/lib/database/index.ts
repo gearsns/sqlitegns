@@ -10,12 +10,19 @@ export interface FieldInfo {
   dflt_value: unknown
   pk: number
   isAutoincrement?: boolean
+  /** 主キーのないテーブルの行を特定するために補う、ROWID の疑似列（Edit 画面が作る） */
+  isRowid?: boolean
 }
 
 export interface TableInfo {
   name: string
   type: string
   fields: FieldInfo[]
+  /**
+   * 主キーが無く、ROWID で行を特定できるテーブルのときだけ入る、ROWID の列名（rowid / _rowid_ / oid のうち、実在の列名とぶつからないもの）。
+   * 主キーのあるテーブル・WITHOUT ROWID・ビューでは undefined
+   */
+  rowid?: string
 }
 
 /** batchExecute に渡す変更 1 件分 */
@@ -89,7 +96,7 @@ export default class Database {
             const fitem = arrayToHash(fret.columns, frec) as FieldInfo
             fields_info.push(fitem)
             if (fitem.pk == 1) {
-              if (fitem.type == 'INTEGER') {
+              if (String(fitem.type).toUpperCase() == 'INTEGER') {
                 ++int_pk_num
               } else {
                 int_pk_num += 100
@@ -107,7 +114,22 @@ export default class Database {
             }
           }
         }
-        this.table_info.push({ name: tname, type: titem['type'] as string, fields: fields_info })
+        // 主キーが無いテーブルは、ROWID を行の識別に使う（WITHOUT ROWID・ビューには rowid が無いので、実際に問い合わせて確かめる）
+        let rowid: string | undefined
+        if (titem['type'] === 'table' && !fields_info.some(f => f.pk > 0)) {
+          const used = new Set(fields_info.map(f => f.name.toLowerCase()))
+          for (const candidate of ['rowid', '_rowid_', 'oid']) {
+            if (used.has(candidate)) continue // 同名の列があると、そちらが優先されてしまう
+            try {
+              this.db.prepare(`SELECT ${candidate} FROM ${quoteIdentifier(tname)} LIMIT 0`).free()
+              rowid = candidate
+              break
+            } catch {
+              // この名前は使えない
+            }
+          }
+        }
+        this.table_info.push({ name: tname, type: titem['type'] as string, fields: fields_info, rowid })
       }
     }
   }
@@ -236,24 +258,29 @@ export default class Database {
       columns_map[c.name] = c
     }
 
-    const get_sql_value = (type: string, value: unknown, nullable: boolean) => {
-      const isNull = value === null || value === undefined
-      switch (type) {
-        case 'INTEGER':
-        case 'REAL':
-        case 'BLOB':
-          if (isNull) return nullable ? 'null' : '1'
-          return `${value}`
-        default:
-          // TEXT / NUMERIC / NONE / その他
-          if (isNull) return nullable ? 'null' : "''"
-          return escapeText(value)
-      }
+    // ROWID で行を特定するテーブルなら、その列名も更新・削除のキーとして使えるようにする
+    const rowid = this.table_info.find(t => t.name === tableName)?.rowid
+    if (rowid) {
+      columns_map[rowid] = { cid: -1, name: rowid, type: 'INTEGER', notnull: 1, dflt_value: null, pk: 1, isRowid: true }
+    }
+
+    // 値を SQL のリテラルにする。NULL は常に null（NOT NULL 列でも勝手に別の値へ置き換えず、SQLite のエラーにする）。
+    // 空文字 '' は '' のまま。数値型の列でも、数値として読めない文字列は文字列として書く（SQL を壊さないため）
+    const get_sql_value = (type: string, value: unknown) => {
+      if (value === null || value === undefined) return 'null'
+      const numericColumn = /INT|REAL|FLOA|DOUB/i.test(type)
+      if (numericColumn && typeof value === 'number' && Number.isFinite(value)) return String(value)
+      const text = String(value)
+      if (numericColumn && /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(text.trim())) return text.trim()
+      return escapeText(text)
     }
     const key_conditions = (keys: Record<string, unknown>) =>
       Object.keys(keys).map(name => {
         const column = columns_map[name]
-        return `${quoteIdentifier(name)}=${get_sql_value(column.type, keys[name], !column.notnull)}`
+        const value = keys[name]
+        // NULL は「= null」では一致しないので IS を使う
+        if (value === null || value === undefined) return `${quoteIdentifier(name)} is null`
+        return `${quoteIdentifier(name)}=${get_sql_value(column.type, value)}`
       })
 
     const create_insert_sql = (item: BatchItem) => {
@@ -261,11 +288,14 @@ export default class Database {
       const field_list: string[] = []
       const value_list: string[] = []
       for (const c of columns) {
-        if (!c.isAutoincrement) {
-          field_list.push(quoteIdentifier(c.name))
-          value_list.push(get_sql_value(c.type, item_data[c.name], !c.notnull))
-        }
+        if (c.isAutoincrement) continue
+        const value = item_data[c.name]
+        // 未入力の NOT NULL 列に DEFAULT があるなら、列ごと省いて DEFAULT を使わせる
+        if ((value === null || value === undefined) && c.notnull && c.dflt_value !== null && c.dflt_value !== undefined) continue
+        field_list.push(quoteIdentifier(c.name))
+        value_list.push(get_sql_value(c.type, value))
       }
+      if (field_list.length === 0) return `insert into ${quoteIdentifier(tableName)} default values`
       return `insert into ${quoteIdentifier(tableName)} (${field_list.join(',')}) values (${value_list.join(',')})`
     }
     const create_update_sql = (item: BatchItem) => {
@@ -276,7 +306,7 @@ export default class Database {
       for (const column_name of Object.keys(item_data)) {
         const column = columns_map[column_name]
         if (!column.isAutoincrement) {
-          value_list.push(`${quoteIdentifier(column_name)}=${get_sql_value(column.type, item_data[column_name], !column.notnull)}`)
+          value_list.push(`${quoteIdentifier(column_name)}=${get_sql_value(column.type, item_data[column_name])}`)
         }
       }
       return `update ${quoteIdentifier(tableName)} set ${value_list.join(',')} where ${key_conditions(item_keys).join(' and ')}`

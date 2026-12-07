@@ -37,6 +37,8 @@
 }
 
 .query-export {
+	display: flex;
+	gap: 6px;
 	margin: 0 0 8px;
 }
 

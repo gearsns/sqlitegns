@@ -5,12 +5,12 @@ import { NOT_AFTER_WORD } from './patterns';
  * 特殊入力の定義: 「入力した文字」→「展開後の文字列」。
  * `$0` はカーソルを置く位置(補完のスニペットと同じ記法)。キーは小文字で書く(大文字で打っても展開する)。
  *
- *   s@ [Tab] → '%$0%'   (LIKE 検索用。シングルクォートつき)
- *   d@ [Tab] → %$0%     (LIKE 検索用。クォートなし)
+ *   s@ [Tab] → '%:1%'   (LIKE 検索用。シングルクォートつき)
+ *   d@ [Tab] → %:1%     (LIKE 検索用。クォートなし)
  */
 export const SPECIAL_INPUTS: Readonly<Record<string, string>> = {
-  's@': "'%$0%'",
-  'd@': '%$0%',
+  's@': "'%:1%'$0",
+  'd@': '%:1%$0',
 };
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

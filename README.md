@@ -16,6 +16,8 @@ Sqlitegns is a tool for full client-side manipulation of SQLite databases.
 
 ![](image/export_excel.png)
 
+- Save queries to a **Memo** and reopen them later. Select SQL in the editor (or use the Memo button on each result) and click **Memo**; saved queries are listed in the **Memo** tab, where you can add a note, search, copy, reopen in a new Query tab, or delete them. Memos are stored in the browser (IndexedDB).
+
 # Quick Start
 
 You can use the latest release of sqlitegns from [https://gearsns.github.io/sqlitegns/index.html](https://gearsns.github.io/sqlitegns/index.html).
@@ -53,3 +55,6 @@ Libraries:
 - [highlight.js](https://highlightjs.org)
 
 The Excel-like canvas grid (`CanvasTableGrid`), the SQL editor (`sql-editor`) and the UI parts (splitter, modal, menu, etc.) are implemented in this repository.
+# Help
+
+The in-app **ヘルプ** link (header) opens `help.html` in a new browser tab. Its content is rendered from `docs/manual.md` at build time, so edit that file to update the manual.

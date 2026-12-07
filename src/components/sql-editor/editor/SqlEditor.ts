@@ -184,6 +184,15 @@ export class SqlEditor {
     this.find.open(replace);
   }
 
+  /** カーソル位置(選択があればその範囲)にテキストを挿入して、エディタにフォーカスを戻す。テーブル名・カラム名の貼り付けなどに使う */
+  insertText(text: string) {
+    if (!text) return;
+    this.completion.close();
+    this.buffer.insert(text);
+    this.afterEdit();
+    this.focus();
+  }
+
   getCursor(): Pos {
     return { ...this.buffer.cursor };
   }
@@ -293,6 +302,27 @@ export class SqlEditor {
     });
     // ホイールはJS側で処理し、スクロールと再描画を同じフレームで行う(ブラウザ任せだと描画が1フレーム遅れて揺れる)
     disposables.on(scroller, 'wheel', event => this.onWheel(event), { passive: false });
+
+    // 外からのドラッグ&ドロップ(テーブル名・カラム名など)。ドロップ位置にカーソルを置いて挿入する
+    const acceptsDrop = (event: DragEvent) => !!event.dataTransfer && Array.from(event.dataTransfer.types).includes('text/plain');
+    const onDragOver = (event: DragEvent) => {
+      if (!acceptsDrop(event)) return;
+      event.preventDefault();
+      event.dataTransfer!.dropEffect = 'copy';
+      this.buffer.cursor = this.buffer.anchor = this.hit(event); // 落とす位置をキャレットで見せる
+      this.focus();
+      this.caretOn = true;
+      this.draw();
+    };
+    disposables.on(scroller, 'dragenter', onDragOver);
+    disposables.on(scroller, 'dragover', onDragOver);
+    disposables.on(scroller, 'drop', event => {
+      const text = event.dataTransfer?.getData('text/plain');
+      if (!text) return;
+      event.preventDefault();
+      this.buffer.cursor = this.buffer.anchor = this.hit(event);
+      this.insertText(text.replace(/\r\n?/g, '\n'));
+    });
 
     disposables.on(canvas, 'mousedown', event => this.onMouseDown(event));
     disposables.on(canvas, 'dblclick', event => this.selectWordAt(event));

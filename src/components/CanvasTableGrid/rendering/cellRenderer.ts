@@ -123,6 +123,25 @@ export function drawCellText(c: CellRenderContext): void {
   ctx.font = baseFont(theme);
 }
 
+/**
+ * 値が NULL のセルに、薄い斜体の「NULL」を描く（空文字 "" は空白のままなので区別できる）。
+ * defaultCellRenderer の後に呼ぶ。NULL 以外・編集中のセルには何もしない。
+ */
+export function drawNullText(c: CellRenderContext): void {
+  if (c.editing || c.value !== null) return;
+  const { ctx, theme, rect } = c;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(rect.x, rect.y, rect.w, rect.h);
+  ctx.clip();
+  ctx.fillStyle = theme.nullTextColor ?? "#9aa0a6";
+  ctx.font = `italic ${theme.fontSize}px ${theme.fontFamily}`;
+  ctx.textAlign = "left";
+  ctx.fillText("NULL", snapToDevicePixel(ctx, rect.x + TEXT_PADDING), snapToDevicePixel(ctx, rect.y + rect.h / 2 + 1));
+  ctx.restore();
+  ctx.font = baseFont(theme);
+}
+
 /** ツリーの開閉アイコン（▶ 折りたたみ / ▼ 展開）。子のない行には描かない */
 export function drawTreeToggle(c: CellRenderContext): void {
   const t = c.tree;

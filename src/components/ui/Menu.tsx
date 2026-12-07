@@ -6,6 +6,10 @@ export interface MenuItem {
   label: JSX.Element
   icon?: JSX.Element
   children?: MenuItem[]
+  /** SQL エディタへ貼り付けるテキスト。指定すると、ダブルクリックとドラッグで取り出せる */
+  text?: string
+  /** Shift を押しながら取り出したときのテキスト（例: テーブル名つきのカラム名）。省略時は text */
+  altText?: string
 }
 
 export interface MenuProps {
@@ -15,6 +19,8 @@ export interface MenuProps {
   onClick?: (key: string) => void
   /** 項目を右クリックしたとき。渡すとブラウザ標準のメニューは出さない */
   onContextMenu?: (key: string, e: MouseEvent) => void
+  /** text を持つ項目をダブルクリックしたとき */
+  onItemDoubleClick?: (item: MenuItem, e: MouseEvent) => void
 }
 
 /** antd の <Menu mode="inline"> 相当（サブメニューの開閉と、項目クリックの通知だけ） */
@@ -33,6 +39,19 @@ export function Menu(props: MenuProps) {
     props.onContextMenu(key, e)
   }
 
+  /** text を持つ項目は、ドラッグでエディタへ落とせる（text/plain で渡すので、入力欄など他の場所にも落とせる） */
+  const textProps = (item: MenuItem): JSX.HTMLAttributes<HTMLDivElement> => ({
+    draggable: !!item.text,
+    onDragStart: (e: DragEvent) => {
+      if (!item.text || !e.dataTransfer) return
+      e.dataTransfer.setData('text/plain', e.shiftKey && item.altText ? item.altText : item.text)
+      e.dataTransfer.effectAllowed = 'copy'
+    },
+    onDblClick: (e: MouseEvent) => {
+      if (item.text) props.onItemDoubleClick?.(item, e)
+    },
+  })
+
   const renderItems = (items: MenuItem[], depth: number): JSX.Element => (
     <For each={items}>
       {item => (
@@ -40,7 +59,7 @@ export function Menu(props: MenuProps) {
           <Show
             when={item.children}
             fallback={
-              <div class="ui-menu-item" style={{ 'padding-left': `${12 + depth * 20}px` }} onClick={() => props.onClick?.(item.key)} onContextMenu={e => handleContextMenu(item.key, e)}>
+              <div class="ui-menu-item" style={{ 'padding-left': `${12 + depth * 20}px` }} onClick={() => props.onClick?.(item.key)} onContextMenu={e => handleContextMenu(item.key, e)} {...textProps(item)}>
                 <Show when={item.icon}>
                   <span class="ui-menu-icon">{item.icon}</span>
                 </Show>
@@ -50,7 +69,7 @@ export function Menu(props: MenuProps) {
           >
             {children => (
               <>
-                <div class="ui-menu-item ui-menu-submenu-title" style={{ 'padding-left': `${12 + depth * 20}px` }} onClick={() => toggle(item.key)} onContextMenu={e => handleContextMenu(item.key, e)}>
+                <div class="ui-menu-item ui-menu-submenu-title" style={{ 'padding-left': `${12 + depth * 20}px` }} onClick={() => toggle(item.key)} onContextMenu={e => handleContextMenu(item.key, e)} {...textProps(item)}>
                   <Show when={item.icon}>
                     <span class="ui-menu-icon">{item.icon}</span>
                   </Show>

@@ -229,6 +229,8 @@ export interface GridTheme {
     /** 検索: 現在の一致セルの塗り色と枠の色（省略時は既定色） */
     searchCurrentFill?: string;
     searchCurrentBorderColor?: string;
+    /** NULL の表示色（drawNullText が使う。省略時は薄いグレー） */
+    nullTextColor?: string;
 }
 
 /** ドロップダウンの選択肢。label省略時は value の文字列表現を表示に使う */

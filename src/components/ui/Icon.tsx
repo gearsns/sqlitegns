@@ -86,6 +86,19 @@ const PATHS = {
       <path d="m21 21-4.3-4.3" />
     </>
   ),
+  note: () => (
+    <>
+      <path d="M5 3h14a2 2 0 0 1 2 2v9l-7 7H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
+      <path d="M14 21v-5a2 2 0 0 1 2-2h5" />
+      <path d="M8 8h8M8 12h4" />
+    </>
+  ),
+  copy: () => (
+    <>
+      <rect x="9" y="9" width="12" height="12" rx="2" />
+      <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />
+    </>
+  ),
   chevron: () => <path d="m9 6 6 6-6 6" />,
   close: () => <path d="M18 6 6 18M6 6l12 12" />,
   github: () => (

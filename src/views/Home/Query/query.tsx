@@ -1,6 +1,8 @@
 import { createSignal, For, Match, onCleanup, onMount, Switch } from 'solid-js';
 import {
   CanvasTableGrid,
+  defaultCellRenderer,
+  drawNullText,
   type CellValue,
   type GridController,
 } from '../../../components/CanvasTableGrid';
@@ -24,6 +26,8 @@ import {
   rowHeaderWidth,
 } from '../../../lib/gridTheme';
 import { parseComment, rowsLabel, splitSql, statementVerb } from '../../../lib/sqlText';
+import { saveMemo } from '../../../lib/memo';
+import { captureResult, planPlaceholders, resolvePlaceholders } from '../../../lib/placeholders';
 
 // ---------------------------------------------------------------------------
 // 型
@@ -181,8 +185,10 @@ function runAllStatements(database: Database, editorText: string): ExecutionOutc
   let maxRows = -1;
   // 最初の SQL 文の前にトランザクションを開始したか（コメント文は数えない）
   let transactionStarted = false;
+  // 「%項目名:行番号%」（前の結果表の値を埋め込む）の準備。省略形「%:行番号%」もここで補う
+  const placeholders = planPlaceholders(splitSql(editorText));
 
-  for (const rawSql of splitSql(editorText)) {
+  for (const rawSql of placeholders.statements) {
     const sql = rawSql.trim();
 
     if (sql.length === 0) {
@@ -204,6 +210,9 @@ function runAllStatements(database: Database, editorText: string): ExecutionOutc
       continue;
     }
 
+    // 前の結果表の値を埋め込む（結果欄には、埋め込んだあとの SQL を表示する）
+    const executableSql = resolvePlaceholders(sql, placeholders);
+
     try {
       if (!transactionStarted) {
         // 先頭がコメント文でも、最初の SQL 文の前に必ずトランザクションを開始する
@@ -211,7 +220,11 @@ function runAllStatements(database: Database, editorText: string): ExecutionOutc
         database.exec('begin immediate transaction');
       }
 
-      results.push(runStatement(database, sql, maxRows));
+      const result = runStatement(database, executableSql, maxRows);
+      results.push(result);
+      if (result.kind === 'table') {
+        captureResult(placeholders, result.columns, result.data);
+      }
 
       if (isSchemaChangingStatement(sql)) {
         schemaChanged = true;
@@ -220,7 +233,7 @@ function runAllStatements(database: Database, editorText: string): ExecutionOutc
       // エラー後も続きの文を実行できるよう、トランザクションを張り直す
       execIgnoringErrors(database, 'rollback');
       execIgnoringErrors(database, 'begin immediate transaction');
-      results.push({ kind: 'error', sql, text: String(error) });
+      results.push({ kind: 'error', sql: executableSql, text: String(error) });
     }
   }
 
@@ -278,6 +291,11 @@ function ResultGrid(props: {
         headerWidth: rowHeaderWidth(rowCount),
       }}
       readOnly
+      // NULL は薄い斜体の「NULL」で表示する（空文字 "" は空白のまま）。0 行のときの空行は対象外
+      cellRenderer={c => {
+        defaultCellRenderer(c);
+        if (!hasNoRows) drawNullText(c);
+      }}
       ref={controller => {
         setGridController(controller);
         props.gridRef?.(controller);
@@ -285,6 +303,28 @@ function ResultGrid(props: {
       theme={GRID_THEME}
       style={{ height: `${gridHeight()}px`, 'min-height': '0' }}
     />
+  );
+}
+
+/** 開いている DB のファイル名（新規作成した DB など、名前が無いときは undefined） */
+function currentDbName(database: Database): string | undefined {
+  return database.fileHandle?.name ?? database.file?.name;
+}
+
+/** 実行結果の SQL を、メモに保存するボタン */
+function MemoButton(props: { sql: string }) {
+  const store = useStore();
+
+  return (
+    <button
+      class="ui-btn ui-btn-ghost"
+      title="この SQL をメモに保存"
+      // 結果の SQL は「;」で区切ったあとの文なので、メモには「;」付きの完結した文として残す
+      onClick={() => void saveMemo(props.sql.endsWith(';') ? props.sql : `${props.sql};`, currentDbName(store.database))}
+    >
+      <Icon name="note" />
+      Memo
+    </button>
   );
 }
 
@@ -309,6 +349,9 @@ function QueryResultView(props: { result: QueryResult; gridMaxHeight: number }) 
           {done => (
             <>
               <Divider>Query</Divider>
+              <div class="query-export">
+                <MemoButton sql={done().sql} />
+              </div>
               <SqlCode sql={done().sql} />
               <Divider>{done().text}</Divider>
             </>
@@ -337,6 +380,7 @@ function QueryResultView(props: { result: QueryResult; gridMaxHeight: number }) 
                   <Icon name="search" />
                   検索
                 </button>
+                <MemoButton sql={table().sql} />
               </div>
               <ResultGrid
                 columns={table().columns}
@@ -352,6 +396,9 @@ function QueryResultView(props: { result: QueryResult; gridMaxHeight: number }) 
           {failure => (
             <>
               <Divider>Query</Divider>
+              <div class="query-export">
+                <MemoButton sql={failure().sql} />
+              </div>
               <SqlCode sql={failure().sql} />
               <Divider>Result</Divider>
               <div class="query-error">{failure().text}</div>
@@ -372,7 +419,7 @@ const DEFAULT_RESULTS_PANE_HEIGHT = 400;
 const RESULTS_PANE_PADDING = 24;
 const MIN_GRID_HEIGHT = 120;
 
-export default function Query(props: { initialSql?: string }) {
+export default function Query(props: { initialSql?: string; onEditor?: (editor: SqlEditorInstance) => void }) {
   const store = useStore();
   let editor: SqlEditorInstance | undefined;
   let resultsPaneElement!: HTMLDivElement;
@@ -420,6 +467,16 @@ export default function Query(props: { initialSql?: string }) {
     }
   };
 
+  // 選択範囲があればその部分を、なければエディタの全文をメモに保存する
+  const saveToMemo = () => {
+    if (!editor) {
+      return;
+    }
+    const selected = editor.buffer.selectedText();
+    const sql = selected.trim().length > 0 ? selected : editor.getValue();
+    void saveMemo(sql, currentDbName(store.database));
+  };
+
   // ツールバーのボタン用。選択範囲の前後に文字を挿入する
   const insertIntoEditor = (before: string, after?: string) => {
     if (!editor) {
@@ -456,12 +513,19 @@ export default function Query(props: { initialSql?: string }) {
                   ROLLBACK
                 </button>
               </span>
+
+              <span class="ui-divider-v" />
+
+              <button class="ui-btn" title="選択範囲(なければ全文)をメモに保存" onClick={saveToMemo}>
+                <Icon name="note" /> Memo
+              </button>
             </div>
 
             <div class="query-editor">
               <SqlEditor
                 ref={instance => {
                   editor = instance;
+                  props.onEditor?.(instance);
                   // テーブルの右クリックから開いたときは、SQL を入れるだけ（実行は Execute / Ctrl+Enter で）
                   if (props.initialSql) {
                     instance.setValue(props.initialSql);

@@ -147,6 +147,11 @@ export interface CanvasTableGridProps {
      * 編集中に true にした場合、入力中の内容は破棄される。実行時に切り替え可能。
      */
     readOnly?: boolean;
+    /**
+     * NULL と空文字 "" を区別して編集する（既定 false: 空で確定すると常に NULL）。
+     * true のとき: 内容を変えずに確定すれば値はそのまま／入力を消して確定すると空文字 ""／NULL にするのは Delete・Backspace。
+     */
+    distinguishNull?: boolean;
 
     dispCopiedRange?: boolean;
     /**

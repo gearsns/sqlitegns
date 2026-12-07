@@ -12,6 +12,7 @@ export {
   withCellRenderers,
   drawCellBackground,
   drawCellText,
+  drawNullText,
   drawTreeToggle,
   cellFont,
 } from "./rendering/cellRenderer";

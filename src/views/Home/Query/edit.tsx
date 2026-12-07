@@ -3,6 +3,7 @@ import {
   CanvasTableGrid,
   defaultCellRenderer,
   drawCellBackground,
+  drawNullText,
   type CellRenderContext,
   type CellValue,
   type GridController,
@@ -20,13 +21,12 @@ import { estimateColWidths, sameValue, toCellValue } from '../../../lib/cells';
 import { GRID_ROW_HEIGHT, GRID_THEME, rowHeaderWidth } from '../../../lib/gridTheme';
 import { parseComment, quoteIdentifier, splitSql } from '../../../lib/sqlText';
 
-// ---- 見た目（Handsontable 版の CSS: modified / addrow / remove / readonly / newrow / nullvalue 相当） ----
+// ---- 見た目（Handsontable 版の CSS: modified / addrow / remove / readonly / newrow 相当。NULL は薄い斜体の「NULL」で表示） ----
 const COLOR_MODIFIED = '#ffefd5'; // papayawhip
 const COLOR_ADDROW = '#f0f8ff'; // aliceblue
 const COLOR_REMOVE = 'rgba(109, 109, 109, 0.2)';
 const COLOR_READONLY = 'rgba(109, 109, 109, 0.2)';
 const COLOR_NEWROW = '#f5f5f5'; // whitesmoke
-const COLOR_NULL_MARK = 'rgba(40, 60, 255, 0.4)';
 const COLOR_ERROR_TEXT = '#cf1322';
 
 /** 「delete?」列のチェック状態。1 / "1" / "x" など、空・0・false 以外は ON として扱う */
@@ -47,11 +47,13 @@ interface EditGridView {
   tableName: string;
   headers: FieldInfo[];
   colHeaders: string[];
-  /** グリッドに渡す値。各行の末尾が「delete?」列。最後に入力用の空行がつく（主キーがあるとき） */
+  /** グリッドに渡す値。各行の末尾が「delete?」列。最後に入力用の空行がつく（主キーか ROWID があるとき） */
   data: CellValue[][];
   /** 取得直後の値（削除列なし）。変更の有無と、更新・削除のキーに使う */
   orgData: CellValue[][];
   hasUniqueKey: boolean;
+  /** 行を特定するキーが無くて編集できないときの理由（ビューなど） */
+  noKeyMessage: string;
   /** 入力用の空行がある（最終行がそれ） */
   hasSpareRow: boolean;
   errors: Accessor<Map<number, string>>;
@@ -64,7 +66,7 @@ interface EditMessageView {
 }
 type EditView = EditGridView | EditMessageView;
 
-export default function Edit(props: { initialTable?: string }) {
+export default function Edit(props: { initialTable?: string; onEditor?: (editor: SqlEditorInstance) => void }) {
   const store = useStore();
   const [tablename, setTablename] = createSignal(props.initialTable ?? '') // 右クリックから開いたときはテーブル名を入れるだけ（検索は Search / Ctrl+Enter で）;
   const [view, setView] = createSignal<EditView | null>(null);
@@ -112,12 +114,16 @@ export default function Edit(props: { initialTable?: string }) {
     }
     const text = editor?.getValue() ?? '';
     const sqlArray = splitSql(text);
+    // 主キーの無いテーブルは、ROWID を先頭列に足して行を特定する
+    const tableInfo = database.table_info.find(t => t.name === tableName);
+    const rowid = tableInfo?.rowid;
+    const selectList = rowid ? `${rowid}, *` : '*';
     const data: CellValue[][] = [];
     let maxnum = -1;
 
     if (text.trim().length == 0) {
       try {
-        for (const tret of database.exec(`select * from ${quoteIdentifier(tableName)}`)) {
+        for (const tret of database.exec(`select ${selectList} from ${quoteIdentifier(tableName)}`)) {
           for (const row of tret.values) {
             data.push(row.map(toCellValue));
           }
@@ -138,7 +144,7 @@ export default function Edit(props: { initialTable?: string }) {
         continue;
       }
       try {
-        const stmt = database.prepare(`select * from ${quoteIdentifier(tableName)} ${tmpSql}`);
+        const stmt = database.prepare(`select ${selectList} from ${quoteIdentifier(tableName)} ${tmpSql}`);
         while (stmt.step()) {
           data.push(stmt.get().map(toCellValue));
           if (maxnum > 0 && data.length >= maxnum) {
@@ -161,9 +167,13 @@ export default function Edit(props: { initialTable?: string }) {
       setView({ kind: 'message', text: 'データが見つかりませんでした。' });
       return;
     }
-    const headers = fields.map(f => ({ ...f }));
+    const rowidField: FieldInfo[] = rowid
+      ? [{ cid: -1, name: rowid, type: 'INTEGER', notnull: 1, dflt_value: null, pk: 1, isRowid: true }]
+      : [];
+    const headers = [...rowidField, ...fields.map(f => ({ ...f }))];
     const colHeaders = headers.map(item => (item.pk ? `${item.name}(*)` : item.name));
     const hasUniqueKey = headers.some(item => item.pk);
+    const noKeyMessage = tableInfo?.type === 'view' ? 'A view is read only' : 'A unique index does not exist';
     colHeaders.push('delete?');
 
     const orgData = data.map(row => [...row]);
@@ -176,7 +186,7 @@ export default function Edit(props: { initialTable?: string }) {
 
     const [errors, setErrors] = createSignal(new Map<number, string>());
     setComment('');
-    setView({ kind: 'grid', tableName, headers, colHeaders, data: gridData, orgData, hasUniqueKey, hasSpareRow, errors, setErrors });
+    setView({ kind: 'grid', tableName, headers, colHeaders, data: gridData, orgData, hasUniqueKey, noKeyMessage, hasSpareRow, errors, setErrors });
   };
 
   // ------------------------------------------------------------------ 更新
@@ -267,10 +277,10 @@ export default function Edit(props: { initialTable?: string }) {
       && gridStore !== undefined
       && row === gridStore.totalRows - 1;
     const isDeleted = (row: number) => isChecked(gridStore?.getCell(row, deleteCol));
+    // 既存行の主キーは更新のキーに使うので読み取り専用。ROWID の疑似列は、新規行も含めて常に読み取り専用
     const isReadOnlyCell = (row: number, col: number) =>
-      row < orgLen
-      && col < currentView.headers.length
-      && !!currentView.headers[col].pk;
+      col < currentView.headers.length
+      && (!!currentView.headers[col].isRowid || (row < orgLen && !!currentView.headers[col].pk));
 
     const toggleDelete = (row: number) =>
       gridStore?.setCellValue(
@@ -317,22 +327,16 @@ export default function Edit(props: { initialTable?: string }) {
         return;
       }
       defaultCellRenderer(cellContext);
-      // 値が NULL のセルは、左上に印をつける（空文字との区別）
-      if (cellContext.value === null && !isSpare(cellContext.row)) {
-        cellContext.ctx.fillStyle = COLOR_NULL_MARK;
-        cellContext.ctx.beginPath();
-        cellContext.ctx.moveTo(cellContext.rect.x, cellContext.rect.y);
-        cellContext.ctx.lineTo(cellContext.rect.x + 8, cellContext.rect.y);
-        cellContext.ctx.lineTo(cellContext.rect.x, cellContext.rect.y + 8);
-        cellContext.ctx.closePath();
-        cellContext.ctx.fill();
+      // 値が NULL のセルは薄い斜体の「NULL」で表示する（空文字 "" は空白のまま）。入力用の空行・追加行は対象外
+      if (!isSpare(cellContext.row) && cellContext.row < orgLen) {
+        drawNullText(cellContext);
       }
     }
 
     return (
       <>
         <div class="edit-function-area">
-          <Show when={currentView.hasUniqueKey} fallback={<span>A unique index does not exist</span>}>
+          <Show when={currentView.hasUniqueKey} fallback={<span>{currentView.noKeyMessage}</span>}>
             <button class="ui-btn ui-btn-primary ui-btn-danger" classList={{ 'is-disabled': committing() }} onClick={commit}>
               <Icon name="enter" /> Commit
             </button>
@@ -370,6 +374,7 @@ export default function Edit(props: { initialTable?: string }) {
               autoAppendRows: currentView.hasUniqueKey ? 1 : 0,
             }}
             readOnly={!currentView.hasUniqueKey}
+            distinguishNull
             theme={GRID_THEME}
             refStore={s => (gridStore = s)}
             ref={c => (gridCtrl = c)}
@@ -404,7 +409,7 @@ export default function Edit(props: { initialTable?: string }) {
                     ? { color }
                     : undefined;
               }
-              return { background: COLOR_ADDROW, color };
+              return { background: currentView.headers[col].isRowid ? COLOR_READONLY : COLOR_ADDROW, color };
             }}
             onChange={(row, col, value, helpers) => {
               // 既存行の主キーは更新のキーに使うので、書き換えは元に戻す（Handsontable 版の readOnly 相当）
@@ -459,7 +464,10 @@ export default function Edit(props: { initialTable?: string }) {
                 <div class="edit-editor">
                   {/* 入力したテーブルのカラムを補完に使う（検索 SQL は `select * from <テーブル> <ここの SQL>` で実行されるため、FROM なしでも補完できる） */}
                   <SqlEditor
-                    ref={e => (editor = e)}
+                    ref={e => {
+                      editor = e
+                      props.onEditor?.(e)
+                    }}
                     provider={provider()}
                     implicitTable={tablename().trim()}
                     onSubmit={search}
