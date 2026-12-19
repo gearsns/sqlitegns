@@ -34,6 +34,8 @@ export type GridRenderSource = Pick<
   | "editingCell"
   | "columnHeaderLabel"
   | "rowHeaderLabel"
+  | "filterEnabled"
+  | "isColumnFiltered"
 >;
 
 /** 行をドラッグしている間の表示内容（drawRowDrag が描く） */

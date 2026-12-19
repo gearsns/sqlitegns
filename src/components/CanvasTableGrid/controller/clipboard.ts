@@ -17,7 +17,7 @@ export function createClipboard(
 ) {
     const { props, store } = ctx;
     const { viewport, changes, copied, requestRender } = deps;
-    const { busy, locked, runOnChange } = changes;
+    const { busy, locked, runOnChange, cellLocked, notifyLocked, clearRange } = changes;
     const { setCopiedRange } = copied;
 
     function cellRawText(row: number, col: number): string {
@@ -47,7 +47,7 @@ export function createClipboard(
         }
         const range = store.selection().range;
         e.clipboardData?.setData("text/plain", buildClipboardText(range, cellRawText));
-        store.clearRange(range);
+        clearRange(range); // 編集ロックされたセルは、コピーだけして消さない
         setCopiedRange(range);
     }
 
@@ -93,7 +93,13 @@ export function createClipboard(
 
         const { r2: endRow, c2: endCol } = range;
 
+        const lockedHit: { first: { row: number; col: number } | null } = { first: null };
         const token: EditToken = store.setRangeValues(range, (r, c) => {
+            // 編集ロックされたセルには貼り付けない（値はそのまま）
+            if (cellLocked(r, c)) {
+                lockedHit.first ??= { row: r, col: c };
+                return store.getCell(r, c);
+            }
             // 貼り付け元データを繰り返し配置するために剰余 (%) を計算
             const rowOffset = (r - start.row) % pastedRows;
             const colOffset = (c - start.col) % pastedCols;
@@ -103,6 +109,7 @@ export function createClipboard(
             return coerceValue(raw, store.getFormat(r, c));
         }, { growRows });
 
+        if (lockedHit.first) notifyLocked(lockedHit.first.row, lockedHit.first.col);
         void runOnChange(store.dataRowOf(start.row), start.col, store.getCell(start.row, start.col), token);
 
         store.setActiveCell(start);

@@ -9,7 +9,7 @@
  *   各操作の引数の行は「表示行」（選択範囲など、画面の座標）。内部で rows.dataRow() によって
  *   データ行に直してから gridData を読み書きし、履歴（CellEdit.row）にはデータ行を記録する。
  *   ただし mergeCellEdits の changes の行は最初からデータ行（onChange で受け取った行をそのまま渡す）。
- *   折りたたまれて見えない行は、範囲操作（貼り付け・削除・Ctrl+D など）の対象にならない。
+ *   折りたたまれて見えない行・フィルターで隠れている行は、範囲操作（貼り付け・削除・Ctrl+D など）の対象にならない。
  */
 import { batch } from "solid-js";
 import { unwrap } from "solid-js/store";
@@ -188,7 +188,7 @@ export function createEditOps(deps: { data: GridData; history: GridHistory; rows
      * 選択範囲内で、先頭行（単一行選択の場合は1つ上の行）の値と書式を
      * 下方向へコピーする（Excelの Ctrl+D 相当）。1回のUndoでまとめて戻せる。
      */
-    function fillDown(range: SelectionRange): EditToken {
+    function fillDown(range: SelectionRange, isLocked?: (dataRow: number, col: number) => boolean): EditToken {
         const isSingleRow = range.r1 === range.r2;
         const srcRow = isSingleRow ? range.r1 - 1 : range.r1;
         if (srcRow < 0) return null;
@@ -199,6 +199,7 @@ export function createEditOps(deps: { data: GridData; history: GridHistory; rows
         for (let r = targetStart; r <= range.r2; r++) {
             const dataRow = rows.dataRow(r);
             for (let c = range.c1; c <= range.c2; c++) {
+                if (isLocked?.(dataRow, c)) continue; // 編集ロックされたセル（書き込み先）は飛ばす
                 const before = getCell(dataRow, c);
                 const beforeFormat = getFormat(dataRow, c);
                 const after = getCell(srcDataRow, c);
@@ -340,6 +341,15 @@ export function createEditOps(deps: { data: GridData; history: GridHistory; rows
         let order: number[];
         if (rows.enabled) {
             order = planTreeSort(tree.levels(), startData, endData, (a, b) => compare(raw.cells[a], raw.cells[b]));
+        } else if (rows.filterActive()) {
+            // フィルター中: 見えている行どうしの間だけで並べ替える。隠れている行は元の位置のまま動かさない
+            // （見えている行が占めている「席」に、並べ替えた見えている行を順に座らせる）
+            const seats: number[] = [];
+            for (let r = startRow; r <= endRow; r++) seats.push(rows.dataRow(r));
+            const sorted = seats.slice().sort((a, b) => compare(raw.cells[a], raw.cells[b]) || a - b);
+            order = [];
+            for (let r = startData; r <= endData; r++) order.push(r);
+            seats.forEach((seat, i) => (order[seat - startData] = sorted[i]));
         } else {
             order = [];
             for (let r = startData; r <= endData; r++) order.push(r);
@@ -378,6 +388,8 @@ export function createEditOps(deps: { data: GridData; history: GridHistory; rows
 
     /** 表示行で指定された移動元・ドロップ先を、データ行の移動計画にする（移動できなければ null） */
     function planMove(sourceRows: number[], target: { row: number; position: DropPosition }) {
+        // フィルター中は行を移動しない（隠れている行との前後関係が決められないため）
+        if (rows.filterActive()) return null;
         const visible = rows.visibleCount();
         if (target.row < 0 || target.row >= visible) return null;
         return planRowMove({

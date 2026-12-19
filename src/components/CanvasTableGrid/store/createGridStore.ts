@@ -5,7 +5,8 @@
  *
  *   gridData   ... 値・書式・行数・列幅・行高（データ行の座標）
  *   treeState  ... ツリーの階層・開閉状態
- *   rowModel   ... 表示行 ⇔ データ行の対応表（ツリーを使わなければ恒等）
+ *   rowFilter  ... 列ごとの絞り込み条件と、その結果として見える行（フィルター。ツリーとは併用しない）
+ *   rowModel   ... 表示行 ⇔ データ行の対応表（ツリーもフィルターも使わなければ恒等）
  *   treeOps    ... 行の展開/折りたたみと、選択の付け替え
  *   history    ... Undo/Redo スタックと dirty
  *   selection  ... 選択範囲・アクティブセル・編集中セル
@@ -15,13 +16,14 @@
  *
  * 公開する座標: 選択・スクロール・getCell/getFormat・rows などの「画面側」の API は表示行、
  * 履歴の CellEdit・mergeCellEdits・replaceData・snapshot は「データ行」（詳しくは rowModel.ts）。
- * ツリーを使わない場合、両者は常に同じ番号になる。
+ * ツリーもフィルターも使わない場合（またはフィルターを掛けていない間）、両者は常に同じ番号になる。
  */
 import { batch } from "solid-js";
 import { unwrap } from "solid-js/store";
 import type { CellFormat, CellValue, DropPosition, GridOptions, RowMoveResult } from "../types";
 import { defaultColumnHeaderLabel, defaultRowHeaderLabel, normalizeHeaderLabel } from "../format";
 import { createGridData } from "./gridData";
+import { createRowFilter, type RowFilter } from "./rowFilter";
 import { createRowModel } from "./rowModel";
 import { createTreeOps } from "./treeOps";
 import { createTreeState } from "./treeState";
@@ -33,8 +35,25 @@ import { createUndoRedo } from "./undoRedo";
 
 export function createGridStore(options: GridOptions) {
     const tree = createTreeState(options);
-    const grid = createGridData(options, { onAppend: tree.append, onTruncate: tree.truncate });
-    const rows = createRowModel(grid, tree, options);
+    // フィルターは gridData より後に作る（行数を読むため）が、gridData の行の増減フックから呼ばれるので、変数で受ける
+    let filterRef: RowFilter | undefined;
+    const grid = createGridData(options, {
+        onAppend: (n) => {
+            tree.append(n);
+            filterRef?.append(n);
+        },
+        onTruncate: (count) => {
+            tree.truncate(count);
+            filterRef?.truncate(count);
+        },
+    });
+    const filter = createRowFilter(grid, {
+        // ツリーでは使えない（隠す仕組みが開閉と重なるため）
+        enabled: !!options.filter && !tree.enabled,
+        keepRow: typeof options.filter === "object" ? options.filter.keepRow : undefined,
+    });
+    filterRef = filter;
+    const rows = createRowModel(grid, tree, options, filter);
     const history = createHistory();
     const selection = createSelectionState(rows.visibleCount, grid.cols);
     const view = createViewState(options);
@@ -83,11 +102,47 @@ export function createGridStore(options: GridOptions) {
         batch(() => {
             grid.replaceContents(newCells, newFormats);
             tree.reset(grid.rowCount(), treeLevels);
+            filter.reset(); // 条件は新しいデータと合わないので外す
             // 古い履歴は新しいデータと整合しないので破棄
             history.clear();
             selection.reset();
         });
         history.markClean();
+    }
+
+    /**
+     * フィルターの条件が変わったあとの後始末。見える行の並びが変わるので、編集を終え、選択を先頭行に戻し、縦スクロールを先頭に戻す
+     * （これまでの表示行の番号は、別の行を指すようになっている）。
+     */
+    function afterFilterChange() {
+        batch(() => {
+            selection.setEditingCell(null);
+            selection.selectCell(0, selection.activeCell().col);
+            const sc = view.scroll();
+            view.setScroll({ x: sc.x, y: 0 });
+        });
+    }
+
+    /** 列 col の条件を設定する（allowed = 表示する値のキー。null でその列の条件を外す）。見える行が 0 行になる条件は適用せず false を返す */
+    function setColumnFilter(col: number, allowed: ReadonlySet<string> | null): boolean {
+        const ok = filter.setColumnFilter(col, allowed);
+        if (ok) afterFilterChange();
+        return ok;
+    }
+
+    /** すべての条件を外す */
+    function clearFilters() {
+        if (!filter.active()) return;
+        filter.clear();
+        afterFilterChange();
+    }
+
+    /** いまの条件で見える行を作り直す（フィルター中に編集して、条件から外れた行を隠す）。0 行になるなら何もせず false */
+    function reapplyFilter(): boolean {
+        if (!filter.active()) return true;
+        const ok = filter.reapply();
+        if (ok) afterFilterChange();
+        return ok;
     }
 
     /**
@@ -101,7 +156,7 @@ export function createGridStore(options: GridOptions) {
         batch(() => {
             // 移動した行（見えているもの）を選択し直す
             const snap = rows.snapshotNow();
-            const shown = moved.newIndices.map((d) => (rows.enabled ? (snap.displayOf[d] ?? -1) : d)).filter((r) => r >= 0);
+            const shown = moved.newIndices.map((d) => (rows.mapped() ? (snap.displayOf[d] ?? -1) : d)).filter((r) => r >= 0);
             if (shown.length > 0) {
                 const r1 = Math.min(...shown);
                 const r2 = Math.max(...shown);
@@ -171,7 +226,8 @@ export function createGridStore(options: GridOptions) {
         headerHeight: options.headerHeight ?? 28,
         headerWidth: options.headerWidth ?? 48,
         columnHeaderLabel,
-        rowHeaderLabel,
+        /** 行ヘッダのラベル。フィルター中は、表示順の連番ではなく元のデータ行の番号で出す（Excel と同じ。隠れた行の番号が飛ぶ） */
+        rowHeaderLabel: (row: number) => rowHeaderLabel(rows.filterActive() ? rows.dataRow(row) : row),
         replaceData,
 
         /** 表示行のセルの値 */
@@ -228,8 +284,25 @@ export function createGridStore(options: GridOptions) {
         setRowExpanded: treeOps.setExpanded,
         expandAll: treeOps.expandAll,
         collapseAll: treeOps.collapseAll,
-        /** 階層・開閉が変わるたびに増える（行の位置に依存する表示を消すために購読する） */
-        treeVersion: tree.version,
+        /** 階層・開閉・フィルターの条件が変わるたびに増える（行の位置に依存する表示を消すために購読する） */
+        treeVersion: () => tree.version() + filter.version(),
+
+        // ---- フィルター（列ごとの値で絞り込む。options.filter を指定したときだけ使える。隠した行のデータは残り、Undo・保存の対象のまま） ----
+        /** フィルターを使えるか（options.filter を指定していて、ツリーでない） */
+        filterEnabled: filter.enabled,
+        /** どこかの列に条件が付いているか */
+        filterActive: filter.active,
+        /** 列に条件が付いているか */
+        isColumnFiltered: filter.isFiltered,
+        /** 列で、いま表示する値のキー（条件がなければ null） */
+        columnFilterAllowed: filter.allowedOf,
+        /** 列の値の一覧（ほかの列の条件を満たす行が対象）。メニューに出す */
+        columnFilterValues: filter.values,
+        /** 条件を変えたとき、見える行が何行になるか（適用はしない） */
+        previewFilterCount: filter.previewCount,
+        setColumnFilter,
+        clearFilters,
+        reapplyFilter,
 
         selectCell: selection.selectCell,
         selectColumn: selection.selectColumn,

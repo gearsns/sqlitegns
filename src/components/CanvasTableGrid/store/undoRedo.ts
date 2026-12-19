@@ -47,15 +47,18 @@ export function createUndoRedo(deps: { data: GridData; history: GridHistory; sel
         const cmd = history.undo((c) => runCommand(c, false));
         if (!cmd) return;
         const range = boundingRangeOfCommand(cmd);
-        // コマンドの行はデータ行。画面上の行（表示行）に直して、隠れていれば展開して見せる
-        if (range) selection.focusRange(rows.revealRange(range));
+        // コマンドの行はデータ行。画面上の行（表示行）に直して、隠れていれば展開して見せる。
+        // フィルターで隠れている行だけが変わったときは、選択を動かさない（見えていない行へカーソルが飛ばないように）
+        const shown = range && rows.revealRange(range);
+        if (shown) selection.focusRange(shown);
     }
 
     function redo() {
         const cmd = history.redo((c) => runCommand(c, true));
         if (!cmd) return;
         const range = boundingRangeOfCommand(cmd);
-        if (range) selection.focusRange(rows.revealRange(range));
+        const shown = range && rows.revealRange(range);
+        if (shown) selection.focusRange(shown);
     }
 
     return { undo, redo };

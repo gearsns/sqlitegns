@@ -61,7 +61,8 @@ export function createRowDrag(
 
     /** その行の行番号から、ドラッグを始められるか（有効・編集可能・その行が行選択に含まれている） */
     function canStartAt(row: number): boolean {
-        if (!props.rowDrag || changes.locked()) return false;
+        // フィルター中は行を移動しない（隠れている行との前後関係が決められないため）
+        if (!props.rowDrag || changes.locked() || store.filterActive()) return false;
         const rg = selectedRows();
         return !!rg && row >= rg.r1 && row <= rg.r2;
     }

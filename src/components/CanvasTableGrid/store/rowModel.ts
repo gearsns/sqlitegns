@@ -5,8 +5,9 @@
  *   表示行 … 今見えている行の通し番号。選択・スクロール・描画・キー操作は、すべてこの座標を使う
  *   データ行 … gridData に入っている行の番号。履歴(Undo)・onChange・replaceData はこの座標を使う
  *
- * ツリーを使わない場合は表示行 = データ行（恒等写像）で、従来と完全に同じ動きになる。
+ * ツリーもフィルターも使わない場合は表示行 = データ行（恒等写像）で、従来と完全に同じ動きになる。
  * ツリーを使う場合は、折りたたまれた行の子孫が表示行から外れる。
+ * フィルターを使う場合は、条件に合わない行が表示行から外れる（ツリーとは併用しない。rowFilter.ts）。
  * 座標の変換は store の境界（このモジュールを使う store 内の各部品）だけで行い、
  * 描画や controller は表示行だけを知っていればよい。
  */
@@ -14,29 +15,38 @@ import { createMemo } from "solid-js";
 import { computeVisibleRows, DEFAULT_TREE_INDENT, hasChildren, parentOf, subtreeEnd } from "../lib/tree";
 import type { GridOptions, SelectionRange } from "../types";
 import type { GridData } from "./gridData";
+import type { RowFilter } from "./rowFilter";
 import type { TreeState } from "./treeState";
 
-export function createRowModel(grid: GridData, tree: TreeState, options: GridOptions) {
+export function createRowModel(grid: GridData, tree: TreeState, options: GridOptions, filter: RowFilter) {
+    /** ツリーか（階層・開閉がある）。フィルターは含まない */
     const enabled = tree.enabled;
+    /** 行の対応表が必要か（ツリー、または、いまフィルターが掛かっている）。false なら表示行 = データ行 */
+    const mapped = () => enabled || filter.active();
+    /** フィルターが掛かっているか（ツリーでは常に false） */
+    const filterActive = () => !enabled && filter.active();
     /** ツリーの開閉アイコン・インデントを表示する列（ツリー無効時は -1） */
     const column = enabled ? Math.max(0, Math.min(options.tree?.column ?? 0, grid.cols - 1)) : -1;
     const indent = options.tree?.indent ?? DEFAULT_TREE_INDENT;
 
     /** 見えている行（データ行の番号）を表示順に並べたもの */
-    const visible = createMemo(() => (enabled ? computeVisibleRows(tree.levels(), tree.expanded()) : []));
+    const visible = createMemo(() => {
+        if (enabled) return computeVisibleRows(tree.levels(), tree.expanded());
+        return filter.rows() ?? [];
+    });
     /** データ行 → 表示行（隠れている行は -1） */
     const displayOf = createMemo(() => {
-        if (!enabled) return [] as number[];
-        const map = new Array<number>(tree.levels().length).fill(-1);
+        if (!mapped()) return [] as number[];
+        const map = new Array<number>(enabled ? tree.levels().length : grid.rowCount()).fill(-1);
         visible().forEach((d, i) => (map[d] = i));
         return map;
     });
     /** 表示行ごとの行の高さ（データ行の高さを表示順に並べ替えたもの） */
-    const heights = createMemo(() => (enabled ? visible().map((d) => grid.rowHeights[d]) : []));
+    const heights = createMemo(() => (mapped() ? visible().map((d) => grid.rowHeights[d]) : []));
 
     /** 見えている行数 */
     function visibleCount(): number {
-        return enabled ? visible().length : grid.rowCount();
+        return mapped() ? visible().length : grid.rowCount();
     }
 
     /**
@@ -45,7 +55,7 @@ export function createRowModel(grid: GridData, tree: TreeState, options: GridOpt
      * 見えている行はデータ行の昇順に並んでいるので、二分探索で求める。ツリー無効時は min(dataLimit, 行数)。
      */
     function visibleCountUpTo(dataLimit: number): number {
-        if (!enabled) return Math.max(0, Math.min(dataLimit, grid.rowCount()));
+        if (!mapped()) return Math.max(0, Math.min(dataLimit, grid.rowCount()));
         const v = visible();
         let lo = 0;
         let hi = v.length;
@@ -65,18 +75,21 @@ export function createRowModel(grid: GridData, tree: TreeState, options: GridOpt
     function dataRow(row: number): number {
         const n = visibleCount();
         if (row >= n) return grid.rowCount() + (row - n);
-        return enabled ? visible()[row] : row;
+        return mapped() ? visible()[row] : row;
     }
 
     /** データ行 → 表示行（隠れていれば -1） */
     function displayRow(data: number): number {
-        if (!enabled) return data >= 0 && data < grid.rowCount() ? data : -1;
+        if (!mapped()) return data >= 0 && data < grid.rowCount() ? data : -1;
         return displayOf()[data] ?? -1;
     }
 
-    /** 見えている最後の行のデータ行番号（最終行への入力で行を自動追加するかの判定に使う） */
+    /**
+     * 「最終行」とみなすデータ行（最終行への入力で行を自動追加するかの判定に使う）。
+     * ツリーでは見えている最後の行。フィルターでは、隠れていても実際の最終行（自動追加は実際の最終行への入力で起こす）。
+     */
     function lastVisibleDataRow(): number {
-        return dataRow(visibleCount() - 1);
+        return enabled ? dataRow(visibleCount() - 1) : grid.rowCount() - 1;
     }
 
     // ---- 行の性質（引数はすべて表示行） ----
@@ -126,9 +139,9 @@ export function createRowModel(grid: GridData, tree: TreeState, options: GridOpt
      * batch の途中で、構造を変えた直後の表示行を知りたいときに使う。
      */
     function snapshotNow(): { visible: number[]; displayOf: number[] } {
-        if (!enabled) return { visible: [], displayOf: [] };
-        const vis = computeVisibleRows(tree.levels(), tree.expanded());
-        const map = new Array<number>(tree.levels().length).fill(-1);
+        if (!mapped()) return { visible: [], displayOf: [] };
+        const vis = enabled ? computeVisibleRows(tree.levels(), tree.expanded()) : (filter.rows() ?? []);
+        const map = new Array<number>(enabled ? tree.levels().length : grid.rowCount()).fill(-1);
         vis.forEach((d, i) => (map[d] = i));
         return { visible: vis, displayOf: map };
     }
@@ -145,10 +158,30 @@ export function createRowModel(grid: GridData, tree: TreeState, options: GridOpt
 
     /**
      * データ行の範囲を表示行の範囲に直す（Undo/Redo 後に、影響した範囲へ選択を移すため）。
-     * 隠れている行があれば、祖先を展開して見えるようにする。ツリー無効時はそのまま返す。
+     * ツリー: 隠れている行があれば、祖先を展開して見えるようにする。
+     * フィルター: 展開のような手段がないので、範囲のうち見えている行だけに絞る。1 行も見えていなければ null（選択は動かさない）。
+     * どちらも無効のときはそのまま返す。
      */
-    function revealRange(range: SelectionRange): SelectionRange {
-        if (!enabled) return range;
+    function revealRange(range: SelectionRange): SelectionRange | null {
+        if (!enabled) {
+            if (!filterActive()) return range;
+            const v = visible();
+            // v は昇順。r1 以上で最初の位置と、r2 以下で最後の位置を二分探索で求める
+            const lowerBound = (x: number) => {
+                let lo = 0;
+                let hi = v.length;
+                while (lo < hi) {
+                    const mid = (lo + hi) >> 1;
+                    if (v[mid] < x) lo = mid + 1;
+                    else hi = mid;
+                }
+                return lo;
+            };
+            const first = lowerBound(range.r1);
+            const last = lowerBound(range.r2 + 1) - 1;
+            if (first > last) return null;
+            return { ...range, r1: first, r2: last };
+        }
         tree.expandAncestors(range.r1);
         tree.expandAncestors(range.r2);
         const snap = snapshotNow();
@@ -159,6 +192,8 @@ export function createRowModel(grid: GridData, tree: TreeState, options: GridOpt
 
     return {
         enabled,
+        mapped,
+        filterActive,
         column,
         indent,
         /** 全データ行の数（折りたたまれた行も含む） */
@@ -169,7 +204,7 @@ export function createRowModel(grid: GridData, tree: TreeState, options: GridOpt
         displayRow,
         lastVisibleDataRow,
         get rowHeights(): ArrayLike<number> {
-            return enabled ? heights() : grid.rowHeights;
+            return mapped() ? heights() : grid.rowHeights;
         },
         level,
         hasChildren: rowHasChildren,

@@ -18,7 +18,7 @@ import { message } from '../../../components/ui/toast';
 import { useStore } from '../../../store';
 import { canSavePicker } from '../../../lib/database';
 import { databaseProvider } from '../../../lib/schemaProvider';
-import { estimateColWidths, toCellValue } from '../../../lib/cells';
+import { estimateColWidths, recordBlobCells, toCellValue } from '../../../lib/cells';
 import {
   GRID_ROW_HEIGHT,
   GRID_SCROLLBAR,
@@ -36,7 +36,7 @@ import { captureResult, planPlaceholders, resolvePlaceholders } from '../../../l
 type QueryResult =
   | { kind: 'comment'; text: string }
   | { kind: 'done'; sql: string; text: string }
-  | { kind: 'table'; sql: string; columns: string[]; data: CellValue[][] }
+  | { kind: 'table'; sql: string; columns: string[]; data: CellValue[][]; blobCells: Set<string> }
   | { kind: 'error'; sql: string; text: string };
 
 type Database = ReturnType<typeof useStore>['database'];
@@ -165,10 +165,14 @@ function runStatement(database: Database, sql: string, maxRows: number): QueryRe
   const statement = database.prepare(sql);
   const columns = statement.getColumnNames();
   const data: CellValue[][] = [];
+  // BLOB のセルの位置（表の値は `[BLOB n bytes]` という文字列になるので、「%項目名:行番号%」で埋め込まないよう覚えておく）
+  const blobCells = new Set<string>();
 
   // 行数の上限は「次の行を読む前」に確認する
   while (!hasReachedRowLimit(data.length, maxRows) && statement.step()) {
-    data.push(statement.get().map(toCellValue));
+    const raw = statement.get();
+    recordBlobCells(blobCells, data.length, raw);
+    data.push(raw.map(toCellValue));
   }
   statement.free();
 
@@ -177,7 +181,7 @@ function runStatement(database: Database, sql: string, maxRows: number): QueryRe
     return { kind: 'done', sql, text: describeChangedRows(database, sql) };
   }
 
-  return { kind: 'table', sql, columns, data };
+  return { kind: 'table', sql, columns, data, blobCells };
 }
 
 /**
@@ -215,8 +219,8 @@ function runAllStatements(database: Database, editorText: string): ExecutionOutc
       continue;
     }
 
-    // 前の結果表の値を埋め込む（結果欄には、埋め込んだあとの SQL を表示する）
-    const executableSql = resolvePlaceholders(sql, placeholders);
+    // 埋め込んだあとの SQL（結果欄に表示する）。埋め込みに失敗したとき（BLOB の値など）は、元の SQL のままエラーにする
+    let executableSql = sql;
 
     try {
       if (!transactionStarted) {
@@ -225,10 +229,13 @@ function runAllStatements(database: Database, editorText: string): ExecutionOutc
         database.exec('begin immediate transaction');
       }
 
+      // 前の結果表の値を埋め込む
+      executableSql = resolvePlaceholders(sql, placeholders);
+
       const result = runStatement(database, executableSql, maxRows);
       results.push(result);
       if (result.kind === 'table') {
-        captureResult(placeholders, result.columns, result.data);
+        captureResult(placeholders, result.columns, result.data, result.blobCells);
       }
 
       // COMMIT / ROLLBACK のあとも autocommit にならないよう、トランザクションを張り直す
@@ -243,7 +250,9 @@ function runAllStatements(database: Database, editorText: string): ExecutionOutc
       // エラー後も続きの文を実行できるよう、トランザクションを張り直す
       execIgnoringErrors(database, 'rollback');
       execIgnoringErrors(database, 'begin immediate transaction');
-      results.push({ kind: 'error', sql: executableSql, text: String(error) });
+      // VACUUM はトランザクションの中では実行できない。Query は常にトランザクション内で実行するので、案内を添える
+      const hint = /^\s*vacuum\b/i.test(executableSql) ? '（Query はトランザクション内で実行するため、VACUUM は Tools → Vacuum から実行してください）' : '';
+      results.push({ kind: 'error', sql: executableSql, text: `${String(error)}${hint}` });
     }
   }
 
@@ -299,6 +308,8 @@ function ResultGrid(props: {
         defaultRowHeight: GRID_ROW_HEIGHT,
         headerHeight: GRID_ROW_HEIGHT,
         headerWidth: rowHeaderWidth(rowCount),
+        // 列ヘッダの ▼ / 右クリックで、列の値を選んで絞り込める（0 行のときの空行は対象外）
+        filter: !hasNoRows,
       }}
       readOnly
       // NULL は薄い斜体の「NULL」で表示する（空文字 "" は空白のまま）。0 行のときの空行は対象外

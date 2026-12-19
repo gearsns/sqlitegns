@@ -30,7 +30,7 @@ export function createEditor(
 ) {
     const { props, store, els } = ctx;
     const { overlay, dropdown, navigation, changes, requestRender, render } = deps;
-    const { locked, runOnChange } = changes;
+    const { locked, runOnChange, cellLocked, notifyLocked } = changes;
 
     /** IME で変換中か。変換中はナビゲーションキーを奪わない（keyboard.ts が参照する） */
     let composing = false;
@@ -40,8 +40,13 @@ export function createEditor(
 
     function beginEdit(caretIndex?: number) {
         if (locked()) return; // onChange 処理中は編集開始を禁止
-        dirty = false;
         const target = store.activeCell();
+        // 編集ロックされたセルは、編集を始めさせない（F2・Alt+Enter・ダブルクリック共通）
+        if (cellLocked(target.row, target.col)) {
+            notifyLocked(target.row, target.col);
+            return;
+        }
+        dirty = false;
         store.setEditingCell(target);
         const raw = store.getCell(target.row, target.col);
         els.input.value = raw == null ? "" : String(raw);
@@ -106,6 +111,17 @@ export function createEditor(
     // ---------- 裏の input のイベント（直接入力・IME） ----------
     function handleInput() {
         if (locked()) return; // onChange 処理中は編集開始を禁止
+        if (!store.editingCell()) {
+            // 編集ロックされたセルへの直接入力は、入力欄に溜めずに捨てる（IME の変換中は、確定まで触らない）
+            const target = store.activeCell();
+            if (cellLocked(target.row, target.col)) {
+                if (!composing) {
+                    els.input.value = "";
+                    notifyLocked(target.row, target.col);
+                }
+                return;
+            }
+        }
         dirty = true;
         if (!store.editingCell() && els.input.value !== "") {
             // 直接入力（IME含む）でセル編集を開始
@@ -122,6 +138,10 @@ export function createEditor(
         composing = true;
         if (!store.editingCell()) {
             const target = store.activeCell();
+            if (cellLocked(target.row, target.col)) {
+                notifyLocked(target.row, target.col); // 編集は始めない。変換中の文字は、確定したときに捨てる
+                return;
+            }
             store.setEditingCell(target);
             dropdown.open(target.row, target.col);
             requestRender();
@@ -130,6 +150,11 @@ export function createEditor(
 
     function handleCompositionEnd() {
         composing = false;
+        if (!store.editingCell()) {
+            // 編集を始めていない（編集ロックされたセル・処理中）ので、変換した文字は捨てる
+            els.input.value = "";
+            return;
+        }
         dirty = true;
         dropdown.setEditText(els.input.value);
     }

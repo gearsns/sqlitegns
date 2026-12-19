@@ -1,0 +1,79 @@
+/* DDL エディタ */
+.ddl-dlg { height: calc(100vh - 250px); min-height: 480px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: var(--ui-text); }
+.ddl-dlg-view { height: auto; min-height: 0; }
+.ddl-muted { color: var(--ui-text-secondary); font-size: 13px; margin: 4px 0; }
+.ddl-right { margin-left: auto; }
+.ddl-grow { flex: 1; min-width: 160px; }
+
+.ddl-head { flex: none; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.ddl-field { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; white-space: nowrap; }
+.ddl-name { width: 260px; }
+.ddl-check { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; font-weight: normal; }
+
+.ddl-in { box-sizing: border-box; width: 100%; height: 30px; padding: 3px 8px; font-size: 13px; color: var(--ui-text); background: #fff; border: 1px solid var(--ui-border); border-radius: 6px; outline: none; }
+.ddl-in:focus { border-color: var(--ui-primary); }
+.ddl-in:disabled { background: rgba(0,0,0,.04); color: var(--ui-text-secondary); }
+.ddl-in-s { width: 120px; }
+select.ddl-in { width: auto; min-width: 140px; max-width: 260px; }
+
+/* タブ */
+.ddl-tabs { flex: none; display: flex; gap: 4px; border-bottom: 1px solid var(--ui-split); }
+.ddl-tabs button { padding: 6px 14px; font-size: 14px; background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer; color: var(--ui-text-secondary); }
+.ddl-tabs button.ddl-tab-on { color: var(--ui-primary); border-bottom-color: var(--ui-primary); }
+.ddl-count { margin-left: 6px; padding: 0 6px; font-size: 12px; border-radius: 8px; background: rgba(0,0,0,.06); color: var(--ui-text-secondary); }
+.ddl-pane { flex: 1; min-height: 120px; overflow: auto; padding: 4px 2px 8px; }
+.ddl-h { margin: 16px 0 6px; font-size: 14px; }
+.ddl-h:first-child { margin-top: 4px; }
+.ddl-add { margin-top: 8px; }
+
+/* 列の表 */
+.ddl-grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.ddl-grid th { position: sticky; top: 0; z-index: 1; padding: 4px 6px; font-size: 12px; font-weight: 600; text-align: left; color: var(--ui-text-secondary); background: #fafafa; border-bottom: 1px solid var(--ui-split); }
+.ddl-grid td { padding: 3px 4px; border-bottom: 1px solid var(--ui-split); vertical-align: middle; }
+.ddl-grid .ddl-w-move { width: 52px; }
+.ddl-grid .ddl-w-type { width: 150px; }
+.ddl-grid .ddl-w-flag { width: 44px; text-align: center; }
+.ddl-grid .ddl-w-def { width: 26%; }
+.ddl-grid .ddl-w-act { width: 70px; }
+.ddl-flag { text-align: center; white-space: nowrap; }
+.ddl-flag sup { font-size: 11px; color: var(--ui-primary); }
+.ddl-move, .ddl-act { white-space: nowrap; }
+.ddl-sub td { background: #fafcff; border-bottom: 1px solid var(--ui-split); }
+.ddl-sub-row { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.ddl-sub-row label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--ui-text-secondary); }
+.ddl-sub-row label.ddl-check { flex-direction: row; align-items: center; color: var(--ui-text); padding-bottom: 6px; }
+
+.ddl-icon { width: 24px; height: 24px; padding: 0; line-height: 22px; font-size: 12px; color: var(--ui-text-secondary); background: none; border: 1px solid transparent; border-radius: 4px; cursor: pointer; }
+.ddl-icon:hover:not(:disabled) { background: var(--ui-bg-hover); color: var(--ui-text); }
+.ddl-icon:disabled { opacity: .3; cursor: default; }
+.ddl-icon-on { color: var(--ui-primary); }
+.ddl-danger:hover:not(:disabled) { color: #cf1322; }
+
+/* カード（外部キー・インデックス・トリガー） */
+.ddl-card { margin: 6px 0; padding: 8px 10px; border: 1px solid var(--ui-split); border-radius: 6px; background: #fff; display: flex; flex-direction: column; gap: 6px; }
+.ddl-card-head { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.ddl-card-head label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--ui-text-secondary); }
+.ddl-card-head label.ddl-check { flex-direction: row; align-items: center; color: var(--ui-text); font-size: 14px; padding-bottom: 5px; }
+.ddl-pair { display: flex; align-items: center; gap: 8px; }
+.ddl-pair > input.ddl-in { flex: 1; }
+.ddl-arrow { color: var(--ui-text-secondary); }
+.ddl-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ddl-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border: 1px solid var(--ui-border); border-radius: 14px; cursor: pointer; user-select: none; }
+.ddl-chip-on { background: #e6f4ff; border-color: #91caff; color: var(--ui-primary); }
+.ddl-tag { padding: 0 6px; font-size: 12px; border-radius: 4px; background: #fff7e6; border: 1px solid #ffd591; color: #ad6800; }
+.ddl-tag-new { background: #f6ffed; border-color: #b7eb8f; color: #389e0d; }
+.ddl-trigger { box-sizing: border-box; width: 100%; padding: 8px 10px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; border: 1px solid var(--ui-border); border-radius: 6px; resize: vertical; white-space: pre; overflow: auto; }
+.ddl-view-sql { min-height: 160px; }
+
+/* SQL プレビュー */
+.ddl-preview { flex: none; display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--ui-split); }
+.ddl-preview-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ddl-mode { padding: 1px 10px; font-weight: 600; border-radius: 4px; background: #e6f4ff; border: 1px solid #91caff; color: #0958d9; }
+.ddl-mode-rebuild { background: #fff7e6; border-color: #ffd591; color: #ad6800; }
+.ddl-issues { margin: 0; padding: 0; list-style: none; max-height: 96px; overflow: auto; display: flex; flex-direction: column; gap: 3px; }
+.ddl-issue { padding: 3px 10px; font-size: 13px; border-radius: 6px; border: 1px solid; }
+.ddl-issue b { display: inline-block; width: 1.4em; text-align: center; }
+.ddl-issue-error { background: #fff1f0; border-color: #ffa39e; color: #cf1322; }
+.ddl-issue-warn { background: #fffbe6; border-color: #ffe58f; }
+.ddl-issue-info { background: #f0f5ff; border-color: #adc6ff; }
+.ddl-sql { box-sizing: border-box; width: 100%; height: 170px; padding: 8px 10px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; border: 1px solid var(--ui-border); border-radius: 6px; resize: vertical; white-space: pre; overflow: auto; background: #fafafa; }

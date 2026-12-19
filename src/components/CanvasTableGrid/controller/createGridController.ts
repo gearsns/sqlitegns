@@ -6,7 +6,7 @@
  * 部品の依存の向き（左が先に作られる／右は左の部品を使う）:
  *
  *   context ─ copiedRange ─ viewport ─ inputOverlay ─ searchModel ─ renderer ─ changeRunner
- *      ─ dropdownState ─ navigation ─ search ─ editor ─ actions ─ clipboard ─ pointer ─ keyboard
+ *      ─ dropdownState ─ navigation ─ search ─ editor ─ actions ─ clipboard ─ filterMenu ─ pointer ─ keyboard
  *
  * 新しい部品を足すときは、依存する部品より後ろで作り、必要なものだけ引数で受け取る。
  */
@@ -18,6 +18,7 @@ import { createGridContext } from "./context";
 import { createCopiedRange } from "./copiedRange";
 import { createDropdownState } from "./dropdownState";
 import { createEditor } from "./editor";
+import { createFilterMenu } from "./filterMenu";
 import { createInputOverlay } from "./inputOverlay";
 import { createKeyboard } from "./keyboard";
 import { createNavigation } from "./navigation";
@@ -52,7 +53,8 @@ export function createGridController(props: CanvasTableGridProps) {
     const actions = createActions(ctx, { viewport, changes, dropdown, navigation, requestRender });
     const clipboard = createClipboard(ctx, { viewport, changes, copied, requestRender });
     const rowDrag = createRowDrag(ctx, { viewport, actions, changes, dragState: rowDragState, requestRender });
-    const pointer = createPointer(ctx, { viewport, overlay, editor, changes, actions, rowDrag, requestRender });
+    const filterMenu = createFilterMenu(ctx, viewport);
+    const pointer = createPointer(ctx, { viewport, overlay, editor, changes, actions, rowDrag, filterMenu, requestRender });
     const keyboard = createKeyboard(ctx, { editor, actions, navigation, dropdown, copied, changes, rowDrag, search });
 
     // ---------- ライフサイクル ----------
@@ -116,6 +118,7 @@ export function createGridController(props: CanvasTableGridProps) {
         jumpToCell: navigation.jumpToCell,
         focus: () => els.input.focus(),
         search: { model: searchModel, ...search },
+        filterMenu,
     };
     props.ref?.(controller);
     return controller;

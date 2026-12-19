@@ -26,7 +26,7 @@ export function createActions(
 ) {
     const { props, store, els } = ctx;
     const { viewport, changes, dropdown, navigation, requestRender } = deps;
-    const { locked, runOnChange } = changes;
+    const { locked, runOnChange, cellLocked, notifyLocked, firstLockedIn, clearRange } = changes;
 
     function undo() {
         if (locked()) return;
@@ -70,7 +70,7 @@ export function createActions(
         if (locked()) return;
         const range = store.selection().range;
         // セル範囲をクリアしつつ、変更されたトークンを取得する
-        const token: EditToken = store.clearRange(range);
+        const token: EditToken = clearRange(range); // 編集ロックされたセルは飛ばす
 
         // 範囲内の先頭セルなどを基準にして onChange を呼ぶ（または必要に応じて各セル）
         // 履歴の行はデータ行。onChange にもデータ行と変更後の値を渡す
@@ -85,7 +85,11 @@ export function createActions(
     function fillDown() {
         if (locked()) return;
         const range = store.selection().range;
-        const token = store.fillDown(range);
+        const token = store.fillDown(range, props.isCellLocked);
+        // 書き込み先（コピー元の行は含めない）に、編集ロックされたセルがあれば知らせる
+        const isSingleRow = range.r1 === range.r2;
+        const firstLocked = firstLockedIn({ ...range, r1: isSingleRow ? range.r1 : range.r1 + 1 });
+        if (firstLocked) notifyLocked(firstLocked.row, firstLocked.col);
         if (token && token.edits.length > 0) {
             const first = token.edits[0];
             void runOnChange(first.row, first.col, first.after, token);
@@ -112,6 +116,10 @@ export function createActions(
             requestRender();
         } else {
             const { row, col } = store.activeCell();
+            if (cellLocked(row, col)) {
+                notifyLocked(row, col);
+                return;
+            }
             const token: EditToken = store.setCellValue(row, col, text);
             void runOnChange(store.dataRowOf(row), col, text, token);
         }

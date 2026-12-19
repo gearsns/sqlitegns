@@ -177,6 +177,20 @@ export interface CanvasTableGridProps {
      * ヘッダのダブルクリックは対象外。
      */
     onCellDoubleClick?: (info: CellDoubleClickInfo) => boolean | void;
+    /**
+     * セル単位の編集ロック。true を返したセル（row は**データ行**）は、ユーザー操作では書き換えられない
+     * （編集の開始・直接入力・IME・Delete・切り取り・貼り付け・Ctrl+D・日付/時刻の挿入）。
+     * 範囲に対する操作では、ロックされたセルだけ飛ばして、ほかのセルは変更する。コピー・選択はできる。
+     * `readOnly`（表全体）と違い、onChange が呼ばれる前に止めるので、書き換えて戻す必要がない。
+     * 軽い処理にすること（範囲操作ではセルの数だけ呼ばれる）。Undo/Redo と、`store.setCellValue` など
+     * プログラムからの変更は止めない。
+     */
+    isCellLocked?: (row: number, col: number) => boolean;
+    /**
+     * ロックされたセルへの編集を止めたときに呼ばれる（理由の表示用）。row はデータ行。
+     * 範囲操作では、範囲内で最初にロックされていたセルだけが渡される。短時間に続けて起きた場合は 1 回にまとめる。
+     */
+    onLockedCellEdit?: (info: { row: number; col: number }) => void;
     /** アクティブセルが変わるたびに呼ばれる（row は画面上の行＝表示行） */
     onActiveCellChange?: (row: number, col: number) => void;
     /** 選択範囲が変わるたびに呼ばれる */

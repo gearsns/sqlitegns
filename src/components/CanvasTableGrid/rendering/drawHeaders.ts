@@ -6,6 +6,7 @@
  * 分割バーがある（分割モード）ときは、左・上の pane の最後の列（行）の右辺（下辺）を、pane の内側の端に引く
  * （この辺は隣の pane の先頭の境界線が担っていたが、バーの分だけ離れてクリップの外になるため。drawCells と同じ）。
  */
+import { filterButtonRect, FILTER_BUTTON_RIGHT_GAP, FILTER_BUTTON_W, type FilterButtonRect } from "../lib/filterButton";
 import { colEdgeX, rowEdgeY } from "../lib/geometry";
 import { snapToDevicePixel } from "./pixel";
 import type { DrawFrame } from "./types";
@@ -36,8 +37,26 @@ export function drawHeaders(f: DrawFrame): void {
                 ctx.fillStyle = theme.headerActiveBackground;
                 ctx.fillRect(x, 0, cw, headerHeight);
             }
+            // フィルターの ▼ ボタンがあるときは、ラベルをボタンの左側の中央に置く
+            const btn = source.filterEnabled ? filterButtonRect(x, cw, headerHeight) : null;
+            const labelW = btn ? cw - FILTER_BUTTON_W - FILTER_BUTTON_RIGHT_GAP : cw;
+            // ラベルは「列（ボタンがあればその左側）」の枠でクリップする。収まるときは中央、収まらないときは左揃え
+            // （中央揃えのままだと、列より長い文字が左右にはみ出して、隣の列のヘッダにかかってしまう）
+            const label = source.columnHeaderLabel(c);
+            const pad = 4;
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(x, 0, labelW, headerHeight);
+            ctx.clip();
             ctx.fillStyle = theme.headerTextColor;
-            ctx.fillText(source.columnHeaderLabel(c), snapToDevicePixel(ctx, x + cw / 2), snapToDevicePixel(ctx, headerHeight / 2 + 1));
+            if (ctx.measureText(label).width <= labelW - pad * 2) {
+              ctx.fillText(label, snapToDevicePixel(ctx, x + labelW / 2), snapToDevicePixel(ctx, headerHeight / 2 + 1));
+            } else {
+              ctx.textAlign = "left";
+              ctx.fillText(label, snapToDevicePixel(ctx, x + pad), snapToDevicePixel(ctx, headerHeight / 2 + 1));
+            }
+            ctx.restore();
+            if (source.filterEnabled) drawFilterIcon(ctx, theme, btn, x, cw, headerHeight, source.isColumnFiltered(c));
         }
         ctx.strokeStyle = theme.gridLineColor;
         ctx.beginPath();
@@ -97,4 +116,48 @@ export function drawHeaders(f: DrawFrame): void {
     ctx.fillRect(0, 0, headerWidth, headerHeight);
     ctx.strokeStyle = theme.gridLineColor;
     ctx.strokeRect(0.5, 0.5, headerWidth, headerHeight);
+}
+
+/**
+ * 列ヘッダの ▼ ボタン。条件が付いている列は、枠付きで色を付けて、どの列が絞り込まれているかが分かるようにする。
+ * 列が狭くてボタンを置けないとき（btn が null）でも、条件が付いている列は右上に小さな印だけ出す。
+ */
+function drawFilterIcon(
+  ctx: CanvasRenderingContext2D,
+  theme: DrawFrame["theme"],
+  btn: FilterButtonRect | null,
+  colX: number,
+  colWidth: number,
+  headerHeight: number,
+  filtered: boolean
+): void {
+  if (!btn) {
+    if (!filtered) return;
+    ctx.fillStyle = theme.activeCellBorderColor;
+    ctx.beginPath();
+    ctx.moveTo(colX + colWidth - 8, 3);
+    ctx.lineTo(colX + colWidth - 2, 3);
+    ctx.lineTo(colX + colWidth - 5, 8);
+    ctx.closePath();
+    ctx.fill();
+    return;
+  }
+  const cx = btn.x + btn.w / 2;
+  const cy = headerHeight / 2 + 1;
+  if (filtered) {
+    ctx.fillStyle = theme.selectionFill;
+    ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
+    ctx.strokeStyle = theme.activeCellBorderColor;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(Math.round(btn.x) + 0.5, Math.round(btn.y) + 0.5, btn.w - 1, btn.h - 1);
+  }
+  // 下向きの三角（絞り込み中は、下に縦棒を付けた漏斗の形にする）
+  ctx.fillStyle = filtered ? theme.activeCellBorderColor : theme.headerTextColor;
+  ctx.beginPath();
+  ctx.moveTo(cx - 4, cy - 3);
+  ctx.lineTo(cx + 4, cy - 3);
+  ctx.lineTo(cx, cy + (filtered ? 1 : 3));
+  ctx.closePath();
+  ctx.fill();
+  if (filtered) ctx.fillRect(cx - 1, cy + 1, 2, 3);
 }

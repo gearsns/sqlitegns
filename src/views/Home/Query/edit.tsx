@@ -17,7 +17,8 @@ import { Splitter } from '../../../components/ui/Splitter';
 import { useStore } from '../../../store';
 import type { BatchItem, FieldInfo } from '../../../lib/database';
 import { databaseProvider } from '../../../lib/schemaProvider';
-import { estimateColWidths, sameValue, toCellValue } from '../../../lib/cells';
+import { blobKey, estimateColWidths, isBlobPlaceholderText, recordBlobCells, sameValue, toCellValue } from '../../../lib/cells';
+import { message } from '../../../components/ui/toast';
 import { GRID_ROW_HEIGHT, GRID_THEME, rowHeaderWidth } from '../../../lib/gridTheme';
 import { parseComment, quoteIdentifier, splitSql } from '../../../lib/sqlText';
 
@@ -51,6 +52,11 @@ interface EditGridView {
   data: CellValue[][];
   /** 取得直後の値（削除列なし）。変更の有無と、更新・削除のキーに使う */
   orgData: CellValue[][];
+  /**
+   * 取得したときに BLOB だったセルの位置（`blobKey(行, 列)`）。グリッドの値は `[BLOB n bytes]` という表示用の文字列なので、
+   * 書き戻すと BLOB が文字列で上書きされてしまう。そのため、位置で判断して読み取り専用にする。
+   */
+  blobCells: Set<string>;
   hasUniqueKey: boolean;
   /** 行を特定するキーが無くて編集できないときの理由（ビューなど） */
   noKeyMessage: string;
@@ -75,6 +81,8 @@ export default function Edit(props: { initialTable?: string; onEditor?: (editor:
   let editor: SqlEditorInstance | undefined;
   let gridStore: GridStore | undefined;
   let gridCtrl: GridController | undefined;
+  // フィルターの状態表示用（gridStore は ref で後から入る変数で、リアクティブではないので、signal にも入れる）
+  const [gridStoreSignal, setGridStoreSignal] = createSignal<GridStore>();
 
   const gridView = createMemo(() => {
     const currentView = view();
@@ -119,13 +127,18 @@ export default function Edit(props: { initialTable?: string; onEditor?: (editor:
     const rowid = tableInfo?.rowid;
     const selectList = rowid ? `${rowid}, *` : '*';
     const data: CellValue[][] = [];
+    const blobCells = new Set<string>();
+    const pushRow = (raw: unknown[]) => {
+      recordBlobCells(blobCells, data.length, raw);
+      data.push(raw.map(toCellValue));
+    };
     let maxnum = -1;
 
     if (text.trim().length == 0) {
       try {
         for (const tret of database.exec(`select ${selectList} from ${quoteIdentifier(tableName)}`)) {
           for (const row of tret.values) {
-            data.push(row.map(toCellValue));
+            pushRow(row);
           }
         }
       } catch (e) {
@@ -146,7 +159,7 @@ export default function Edit(props: { initialTable?: string; onEditor?: (editor:
       try {
         const stmt = database.prepare(`select ${selectList} from ${quoteIdentifier(tableName)} ${tmpSql}`);
         while (stmt.step()) {
-          data.push(stmt.get().map(toCellValue));
+          pushRow(stmt.get());
           if (maxnum > 0 && data.length >= maxnum) {
             break;
           }
@@ -186,7 +199,7 @@ export default function Edit(props: { initialTable?: string; onEditor?: (editor:
 
     const [errors, setErrors] = createSignal(new Map<number, string>());
     setComment('');
-    setView({ kind: 'grid', tableName, headers, colHeaders, data: gridData, orgData, hasUniqueKey, noKeyMessage, hasSpareRow, errors, setErrors });
+    setView({ kind: 'grid', tableName, headers, colHeaders, data: gridData, orgData, blobCells, hasUniqueKey, noKeyMessage, hasSpareRow, errors, setErrors });
   };
 
   // ------------------------------------------------------------------ 更新
@@ -204,7 +217,8 @@ export default function Edit(props: { initialTable?: string; onEditor?: (editor:
     const items: BatchItem[] = [];
     const total = gs.totalRows;
     for (let row = 0; row < total; row++) {
-      const deleted = isChecked(gs.getCell(row, deleteCol));
+      // フィルターで隠れている行も保存の対象なので、表示行ではなくデータ行で全行を見る
+      const deleted = isChecked(gs.getDataCell(row, deleteCol));
       if (row < currentView.orgData.length) {
         const org = currentView.orgData[row];
         const keys: Record<string, unknown> = {};
@@ -218,7 +232,9 @@ export default function Edit(props: { initialTable?: string; onEditor?: (editor:
         } else {
           const changed: Record<string, unknown> = {};
           for (let col = 0; col < currentView.headers.length; col++) {
-            const value = gs.getCell(row, col);
+            // BLOB のセルは、グリッドの値が表示用の文字列なので、何があっても書き戻さない
+            if (currentView.blobCells.has(blobKey(row, col))) continue;
+            const value = gs.getDataCell(row, col);
             if (!sameValue(value, org[col])) {
               changed[currentView.headers[col].name] = value;
             }
@@ -231,7 +247,7 @@ export default function Edit(props: { initialTable?: string; onEditor?: (editor:
         // 新規行は「値が入っている行」だけ追加する（Undo/Redo で内容が変わっても現在の状態で判定できる）
         const item: Record<string, unknown> = {};
         for (let col = 0; col < currentView.headers.length; col++) {
-          item[currentView.headers[col].name] = gs.getCell(row, col);
+          item[currentView.headers[col].name] = gs.getDataCell(row, col);
         }
         items.push({ type: 'insert', data: item, rowIndex: row + 1 });
       }
@@ -276,11 +292,17 @@ export default function Edit(props: { initialTable?: string; onEditor?: (editor:
       currentView.hasSpareRow
       && gridStore !== undefined
       && row === gridStore.totalRows - 1;
-    const isDeleted = (row: number) => isChecked(gridStore?.getCell(row, deleteCol));
-    // 既存行の主キーは更新のキーに使うので読み取り専用。ROWID の疑似列は、新規行も含めて常に読み取り専用
+    /** データ行の削除フラグ（引数・値ともデータ行。フィルターで隠れている行も読める） */
+    const isDeleted = (row: number) => isChecked(gridStore?.getDataCell(row, deleteCol));
+    /** 表示行 → データ行（フィルター中は両者が違う。グリッドのコールバックの row は表示行） */
+    const dataRowOf = (row: number) => gridStore?.dataRowOf(row) ?? row;
+    /** 取得したときに BLOB だったセルか（既存行のみ） */
+    const isBlobCell = (row: number, col: number) => row < orgLen && currentView.blobCells.has(blobKey(row, col));
+    // 既存行の主キーは更新のキーに使うので読み取り専用。ROWID の疑似列は、新規行も含めて常に読み取り専用。
+    // BLOB のセルも読み取り専用（表示は `[BLOB n bytes]` という文字列で、元のバイト列ではないため）
     const isReadOnlyCell = (row: number, col: number) =>
       col < currentView.headers.length
-      && (!!currentView.headers[col].isRowid || (row < orgLen && !!currentView.headers[col].pk));
+      && (!!currentView.headers[col].isRowid || (row < orgLen && !!currentView.headers[col].pk) || isBlobCell(row, col));
 
     const toggleDelete = (row: number) =>
       gridStore?.setCellValue(
@@ -292,13 +314,15 @@ export default function Edit(props: { initialTable?: string; onEditor?: (editor:
     const toggleDeleteSelected = () => {
       const gs = gridStore;
       if (!gs) { return; }
+      // 選択範囲は表示行（フィルターで隠れている行は含まれない）。入力用の空行は対象外
       const { r1, r2 } = gs.selection().range;
-      const last = isSpare(gs.totalRows - 1) ? gs.totalRows - 2 : gs.totalRows - 1;
+      const lastShown = gs.rows - 1;
+      const last = isSpare(gs.dataRowOf(lastShown)) ? lastShown - 1 : lastShown;
       const to = Math.min(r2, last);
       if (to < r1) { return; }
       let allDeleted = true;
       for (let row = r1; row <= to; row++) {
-        if (!isDeleted(row)) {
+        if (!isChecked(gs.getCell(row, deleteCol))) {
           allDeleted = false;
           break;
         }
@@ -314,21 +338,22 @@ export default function Edit(props: { initialTable?: string; onEditor?: (editor:
       const gs = gridStore;
       if (!gs) { return; }
       if (gs.insertRows(1)) {
-        gridCtrl?.jumpToCell(gs.totalRows - 1, gs.activeCell().col);
+        // 追加した行は常に見えている最後の行（フィルターの条件に関係なく表示される）
+        gridCtrl?.jumpToCell(gs.rows - 1, gs.activeCell().col);
       }
     }
 
     const cellRenderer = (cellContext: CellRenderContext) => {
       if (cellContext.col === deleteCol) {
         drawCellBackground(cellContext);
-        if (!isSpare(cellContext.row)) {
+        if (!isSpare(cellContext.dataRow)) {
           drawCheckbox(cellContext, isChecked(cellContext.value));
         }
         return;
       }
       defaultCellRenderer(cellContext);
       // 値が NULL のセルは薄い斜体の「NULL」で表示する（空文字 "" は空白のまま）。入力用の空行・追加行は対象外
-      if (!isSpare(cellContext.row) && cellContext.row < orgLen) {
+      if (!isSpare(cellContext.dataRow) && cellContext.dataRow < orgLen) {
         drawNullText(cellContext);
       }
     }
@@ -356,6 +381,16 @@ export default function Edit(props: { initialTable?: string; onEditor?: (editor:
               </button>
             </span>
           </Show>
+          {/* フィルター中の表示。ヘッダの ▼ / 右クリックで条件を付ける。入力用の空行・追加行は数えない */}
+          <Show when={gridStoreSignal()?.filterActive()}>
+            <span class="ui-divider-v" />
+            <span title="隠れた行も Commit の対象です（表示から外れているだけ）">
+              Filter: {(gridStoreSignal()?.rows ?? 0) - (gridStoreSignal()?.totalRows ?? 0) + orgLen} / {orgLen} rows
+            </span>
+            <button class="ui-btn" title="すべての列のフィルターを解除する" onClick={() => gridStore?.clearFilters()}>
+              Clear filter
+            </button>
+          </Show>
         </div>
         <div class="edit-grid">
           <CanvasTableGrid
@@ -372,16 +407,33 @@ export default function Edit(props: { initialTable?: string; onEditor?: (editor:
               headerWidth: rowHeaderWidth(currentView.data.length, 14),
               // 最終行（入力用の空行）に値を入れると、新しい空行が末尾に増える
               autoAppendRows: currentView.hasUniqueKey ? 1 : 0,
+              // 列ヘッダの ▼ / 右クリックで絞り込める。入力用の空行・新規に追加した行（orgLen 以降）は、条件に関係なく常に表示する。
+              // 隠れた行も gridData に残るので、Commit・Undo/Redo は全行が対象
+              filter: { keepRow: (row: number) => row >= orgLen },
             }}
             readOnly={!currentView.hasUniqueKey}
+            // 主キー・ROWID・BLOB のセルは、編集の開始・入力・Delete・貼り付けなどの入口で止める（範囲操作では、そのセルだけ飛ばす）
+            isCellLocked={isReadOnlyCell}
+            onLockedCellEdit={info => {
+              message.error(
+                isBlobCell(info.row, info.col)
+                  ? 'BLOB のセルは Edit では編集できません（表示の [BLOB n bytes] は元のバイト列ではありません）。'
+                  : '読み取り専用のセル（主キー・ROWID・BLOB）は、変更していません。',
+              );
+            }}
             distinguishNull
             theme={GRID_THEME}
-            refStore={s => (gridStore = s)}
+            refStore={s => {
+              gridStore = s;
+              setGridStoreSignal(s);
+            }}
             ref={c => (gridCtrl = c)}
             onInsertRows={insertRow}
             onDeleteRows={toggleDeleteSelected}
             cellRenderer={cellRenderer}
-            getCellFormat={(row, col, { value }) => {
+            // row は表示行。errors・orgData・isSpare などはデータ行で持っているので、ここで直す（フィルター中は両者が違う）
+            getCellFormat={(displayRow, col, { value }) => {
+              const row = dataRowOf(displayRow);
               const failed = currentView.errors().has(row);
               const color = failed ? COLOR_ERROR_TEXT : undefined;
               // 優先順位は Handsontable 版の CSS と同じ: newrow > readonly > remove > addrow > modified
@@ -398,7 +450,7 @@ export default function Edit(props: { initialTable?: string; onEditor?: (editor:
                 return { background: COLOR_REMOVE, color };
               }
               if (row < orgLen) {
-                if (currentView.headers[col].pk) {
+                if (currentView.headers[col].pk || isBlobCell(row, col)) {
                   return { background: COLOR_READONLY, color };
                 }
                 return !sameValue(
@@ -412,22 +464,43 @@ export default function Edit(props: { initialTable?: string; onEditor?: (editor:
               return { background: currentView.headers[col].isRowid ? COLOR_READONLY : COLOR_ADDROW, color };
             }}
             onChange={(row, col, value, helpers) => {
-              // 既存行の主キーは更新のキーに使うので、書き換えは元に戻す（Handsontable 版の readOnly 相当）
-              if (isReadOnlyCell(row, col)) {
-                if (!sameValue(value, currentView.orgData[row][col])) {
-                  helpers.mergeEdits([{ row, col, value: currentView.orgData[row][col] }]);
+              // 読み取り専用のセルへの編集は isCellLocked で入口で止めているので、ここは最後の防御（Undo/Redo など、それ以外の経路）。
+              // 範囲の貼り付け・Delete・Ctrl+D では、onChange は先頭のセルについて 1 回だけ呼ばれ、変わったセルの全部は helpers.edits に入る。
+              // なので、先頭だけでなく全部を見る（先頭だけだと、範囲に含まれる主キー・BLOB のセルが素通りする）
+              const edits = helpers.edits ?? [{ row, col, before: null, after: value }];
+              const reverts: { row: number; col: number; value: CellValue }[] = [];
+              let blobLocked = false;
+              let blobText = false;
+              for (const edit of edits) {
+                const original: CellValue = edit.row < orgLen ? currentView.orgData[edit.row][edit.col] : null;
+                // 読み取り専用のセル（既存行の主キー・ROWID・BLOB）の書き換えは、元に戻す（Handsontable 版の readOnly 相当）
+                if (isReadOnlyCell(edit.row, edit.col)) {
+                  if (!sameValue(edit.after, original)) {
+                    reverts.push({ row: edit.row, col: edit.col, value: original });
+                    if (isBlobCell(edit.row, edit.col)) blobLocked = true;
+                  }
+                  continue;
                 }
-                return;
+                // 結果表などからコピーした `[BLOB n bytes]`（表示用の文字列）を貼り付けて、列に文字列として書き込んでしまうのを防ぐ。
+                // もともとその文字列が入っている TEXT のセルは、変えていなければそのまま
+                if (edit.col < currentView.headers.length && isBlobPlaceholderText(edit.after) && !(edit.row < orgLen && sameValue(edit.after, original))) {
+                  reverts.push({ row: edit.row, col: edit.col, value: original });
+                  blobText = true;
+                }
               }
+              if (reverts.length > 0) helpers.mergeEdits(reverts);
+              if (blobLocked) message.error('BLOB のセルは Edit では編集できません（元の値に戻しました）。');
+              if (blobText) message.error('「[BLOB n bytes]」は BLOB の表示用の文字列なので、セルには入れられません（元に戻しました）。');
             }}
             onCellDoubleClick={info => {
+              // info.row は表示行
               if (info.col === deleteCol) {
-                if (currentView.hasUniqueKey && !isSpare(info.row)) {
+                if (currentView.hasUniqueKey && !isSpare(dataRowOf(info.row))) {
                   toggleDelete(info.row);
                 }
                 return false;
               }
-              if (isReadOnlyCell(info.row, info.col)) {
+              if (isReadOnlyCell(dataRowOf(info.row), info.col)) {
                 return false;
               }
             }}
@@ -502,10 +575,10 @@ export default function Edit(props: { initialTable?: string; onEditor?: (editor:
   )
 }
 
-/** 行のデータ列（delete? 列を除く）のどれかに値が入っているか */
+/** データ行のデータ列（delete? 列を除く）のどれかに値が入っているか */
 const hasInput = (gs: GridStore, row: number, colCount: number): boolean => {
   for (let col = 0; col < colCount; col++) {
-    if (gs.getCell(row, col) !== null) {
+    if (gs.getDataCell(row, col) !== null) {
       return true;
     }
   }

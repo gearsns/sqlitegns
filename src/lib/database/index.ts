@@ -43,6 +43,20 @@ export interface BatchError {
   ERROR: unknown
 }
 
+/** importRows に渡す、取り込み先の指定 */
+export interface ImportRowsOptions {
+  table: string
+  /** 指定すると、このテーブルを新しく作ってから取り込む（既存のテーブルへ入れるときは省略） */
+  create?: { name: string; type: string }[]
+  /** 取り込み先の列名。rows の列番号と同じ並びで、取り込まない列は null */
+  columns: (string | null)[]
+  rows: string[][]
+  /** true なら、空欄（空文字）を NULL として書く */
+  emptyIsNull: boolean
+  /** 何行目まで進んだか（呼び出し側の進捗表示用）。UI を止めないよう、一定の行数ごとに呼ぶ */
+  onProgress?: (done: number) => void
+}
+
 const arrayToHash = (header: string[], data: unknown[]) => {
   const item: Record<string, any> = {}
   const n = Math.min(header.length, data.length)
@@ -57,6 +71,7 @@ export const canOpenPicker = () => 'showOpenFilePicker' in window
 export const canSavePicker = () => 'showSaveFilePicker' in window
 
 import { quoteIdentifier } from '../sqlText'
+import { sizeInfo, vacuum, type DbSizeInfo } from '../vacuum'
 
 const asBytes = (data: Uint8Array) => data as Uint8Array<ArrayBuffer>
 
@@ -68,8 +83,38 @@ export default class Database {
   fileHandle: FileSystemFileHandle | null = null
   table_info: TableInfo[] = []
 
+  /** 「保存済み」とみなす時点の目印（markClean で記録する） */
+  private cleanSignature: string | null = null
+  /** 目印では見分けられない変更（VACUUM など）があったとき true */
+  private forcedDirty = false
+
   private async loadSql() {
     return initSqlJs({ locateFile: () => sqlWasmUrl })
+  }
+
+  /**
+   * 変更の有無を見分ける目印。行の変更数（total_changes）とスキーマ版（schema_version）を並べたもの。
+   * 行の INSERT / UPDATE / DELETE と、テーブルなどの定義の変更（DDL）のどちらでも値が変わる。
+   * 内容そのもの（export）を比べないのは、sql.js の export() が接続を開き直してしまい、開いているトランザクションに触るため。
+   * 注意: ROLLBACK した変更も total_changes には数えられるので、取り消した後でも「変更あり」と判断することがある（安全側の誤判定）。
+   */
+  private signature(): string | null {
+    if (!this.db) return null
+    const changes = this.db.exec('SELECT total_changes()')[0]?.values[0]?.[0]
+    const schema = this.db.exec('PRAGMA schema_version')[0]?.values[0]?.[0]
+    return `${changes}:${schema}`
+  }
+
+  /** いまの状態を「保存済み」として記録する（作成・オープン・保存の直後に呼ぶ） */
+  private markClean() {
+    this.forcedDirty = false
+    this.cleanSignature = this.signature()
+  }
+
+  /** 最後に作成 / オープン / 保存してから、メモリ上の DB に変更があるか */
+  get isDirty(): boolean {
+    if (!this.db) return false
+    return this.forcedDirty || this.signature() !== this.cleanSignature
   }
 
   async create() {
@@ -79,6 +124,7 @@ export default class Database {
     this.table_info = []
     this.file = null
     this.fileHandle = null
+    this.markClean()
     return this.db
   }
 
@@ -90,7 +136,14 @@ export default class Database {
         const titem = arrayToHash(tret.columns, trec)
         const tname = titem['name'] as string
         const fields_info: FieldInfo[] = []
-        for (const fret of this.db.exec(`PRAGMA TABLE_INFO(${escapeText(tname)})`)) {
+        // 壊れたビュー（消えた列を参照している等）があっても、一覧全体は読めるようにする
+        let finfo: QueryExecResult[] = []
+        try {
+          finfo = this.db.exec(`PRAGMA TABLE_INFO(${escapeText(tname)})`)
+        } catch {
+          // このテーブル / ビューの列は取れない
+        }
+        for (const fret of finfo) {
           let int_pk_num = 0
           for (const frec of fret.values) {
             const fitem = arrayToHash(fret.columns, frec) as FieldInfo
@@ -186,6 +239,7 @@ export default class Database {
     this.file = file
     this.fileHandle = handle
     this.refresh()
+    this.markClean()
   }
 
   async save() {
@@ -201,6 +255,8 @@ export default class Database {
         await writer.truncate(0)
         await writer.write(asBytes(this.db.export()))
         await writer.close()
+        // export() は接続を開き直すので、書き終えたあとの状態を「保存済み」にする
+        this.markClean()
       }
     } else {
       const a = document.createElement('a')
@@ -210,6 +266,7 @@ export default class Database {
       document.body.appendChild(a)
       a.click()
       document.body.removeChild(a)
+      this.markClean()
     }
   }
 
@@ -227,6 +284,7 @@ export default class Database {
     await writer.truncate(0)
     await writer.write(asBytes(this.db.export()))
     await writer.close()
+    this.markClean()
   }
 
   exec(sql: string): QueryExecResult[] {
@@ -344,6 +402,74 @@ export default class Database {
     }
     this.exec(error_list.length == 0 ? 'commit' : 'rollback')
     return error_list
+  }
+
+  /**
+   * 文字列の行をまとめてテーブルへ取り込む（CSV / TSV の取り込み用）。
+   * 新規テーブルの作成から挿入までを 1 トランザクションで行い、1 行でも失敗したら全体をロールバックする（失敗した行番号つきで例外にする）。
+   * 値は文字列のまま bind する。数値型の列なら SQLite の型親和性で数値になる。
+   * 戻り値は挿入した行数。終わったら table_info を作り直す。
+   */
+  importRows(options: ImportRowsOptions): number {
+    if (!this.db) throw new Error('file open')
+    const { table, create, columns, rows, emptyIsNull, onProgress } = options
+    const targets = columns.map((name, index) => ({ name, index })).filter((c): c is { name: string; index: number } => c.name !== null)
+    if (targets.length === 0) throw new Error('No columns to import.')
+
+    const insertSql = `INSERT INTO ${quoteIdentifier(table)} (${targets.map(t => quoteIdentifier(t.name)).join(',')}) VALUES (${targets.map(() => '?').join(',')})`
+    this.db.run('BEGIN')
+    let stmt: Statement | null = null
+    let rowNumber = 0
+    try {
+      if (create) {
+        this.db.run(`CREATE TABLE ${quoteIdentifier(table)} (${create.map(c => `${quoteIdentifier(c.name)} ${c.type}`).join(', ')})`)
+      }
+      stmt = this.db.prepare(insertSql)
+      const values: (string | null)[] = new Array(targets.length)
+      for (let r = 0; r < rows.length; r++) {
+        rowNumber = r + 1
+        const row = rows[r]
+        for (let t = 0; t < targets.length; t++) {
+          const v = row[targets[t].index]
+          values[t] = v === undefined || (emptyIsNull && v === '') ? null : v
+        }
+        stmt.run(values)
+        if (onProgress && rowNumber % 5000 === 0) onProgress(rowNumber)
+      }
+      stmt.free()
+      stmt = null
+      this.db.run('COMMIT')
+    } catch (e) {
+      stmt?.free()
+      try {
+        this.db.run('ROLLBACK')
+      } catch {
+        // BEGIN の前に失敗した場合など、ロールバックするものが無い
+      }
+      const detail = e instanceof Error ? e.message : String(e)
+      throw new Error(rowNumber > 0 ? `Row ${rowNumber}: ${detail}` : detail)
+    }
+    this.refresh()
+    return rows.length
+  }
+
+  /** いまの DB のサイズ（ページ数・空きページ数など） */
+  sizeInfo(): DbSizeInfo {
+    if (!this.db) throw new Error('file open')
+    return sizeInfo(this.db)
+  }
+
+  /**
+   * VACUUM を実行して、空きページを詰める（メモリ上の DB が小さくなる。ファイルへは Save したときに反映される）。
+   * テーブル・列の定義は変わらないので table_info は作り直さない。
+   * 主キーの無いテーブルの ROWID は振り直されることがある（呼び出し側で、開いている Edit タブについて注意する）。
+   */
+  vacuum(): { before: DbSizeInfo; after: DbSizeInfo } {
+    if (!this.db) throw new Error('file open')
+    const result = vacuum(this.db)
+    // VACUUM は行数もスキーマ版も変えないが、ファイルとは内容が変わるので「変更あり」にする
+    this.forcedDirty = true
+    return result
   }
 
   close() {

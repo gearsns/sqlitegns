@@ -99,6 +99,25 @@ export interface GridOptions {
      */
     tree?: TreeOptions;
     /**
+     * 列ヘッダにフィルター（Excel のオートフィルター風）を付ける。true、またはオブジェクトで指定する。
+     * 列ヘッダの ▼ をクリック（または右クリック）すると、その列の値の一覧が出て、チェックした値の行だけを表示する。
+     * 複数の列に条件を付けると AND。隠れた行のデータは残り、保存・Undo/Redo の対象のまま（表示から外れるだけ）。
+     * フィルター中に編集して条件から外れた行は、再適用するまで隠れない（Excel と同じ）。
+     * 隠れている行は、貼り付け・削除・Ctrl+D・ソートの対象にならない。フィルター中は行の移動（rowDrag）は使えない。
+     * ツリー（tree）とは併用できない（指定しても無効）。
+     * コールバック（getCellFormat・cellRenderer の row、CellDoubleClickInfo.row、rowHeaderLabel など）の row は
+     * 表示行のまま。データ行は store.dataRowOf() で求める（cellRenderer では c.dataRow）。
+     */
+    filter?:
+        | boolean
+        | {
+              /**
+               * 条件に関係なく、常に見せる行（データ行）。入力用の空行・新規に追加した行など。
+               * フィルターの値の一覧にも含めない。軽い処理にすること（行数ぶん呼ばれる）。
+               */
+              keepRow?: (dataRow: number) => boolean;
+          };
+    /**
      * 列ヘッダのラベル。省略時 A,B,C...
      * - 関数 `(colIndex) => string` を渡すと動的に決められる
      * - 文字列配列 `["日付","売上",...]` を渡すと、そのままインデックスに対応する名前が使われる

@@ -11,6 +11,7 @@
 // ときは、置き換えずにそのまま残す（LIKE '%abc:1%' のような普通の SQL を壊さないため）。
 
 import type { CellValue } from '../components/CanvasTableGrid';
+import { blobKey } from './cells';
 
 /** 「%項目名:行番号%」。項目名は英数字と _ */
 const PLACEHOLDER_RE = /%(\w+):(\d+)%/g;
@@ -30,6 +31,8 @@ export interface PlaceholderPlan {
   wanted: Set<string>;
   /** 実行中に集めた値（キーは wanted と同じ） */
   values: Map<string, string>;
+  /** 値が BLOB だった項目（キーは wanted と同じ）。BLOB は SQL の文字列にできないので、埋め込もうとしたらエラーにする */
+  blobKeys: Set<string>;
 }
 
 /** コメント文（#... / REM ...）か */
@@ -46,18 +49,26 @@ export function planPlaceholders(statements: string[]): PlaceholderPlan {
     }
     return full;
   });
-  return { statements: rewritten, wanted, values: new Map() };
+  return { statements: rewritten, wanted, values: new Map(), blobKeys: new Set() };
 }
 
-/** 結果表が出たら、あとで使う値（要るものだけ）を覚える。NULL は覚えない */
-export function captureResult(plan: PlaceholderPlan, columns: string[], data: CellValue[][]): void {
+/**
+ * 結果表が出たら、あとで使う値（要るものだけ）を覚える。NULL は覚えない。
+ * blobCells は、結果表のうち BLOB だったセルの位置（`blobKey(行, 列)`、0 始まり）。表の値は BLOB を `[BLOB n bytes]` という表示用の文字列にしているので、
+ * それを SQL に埋め込んで BLOB 列を文字列で上書きしてしまわないよう、BLOB の項目は覚えずに印だけ付ける。
+ */
+export function captureResult(plan: PlaceholderPlan, columns: string[], data: CellValue[][], blobCells?: Set<string>): void {
   if (plan.wanted.size === 0) return;
   columns.forEach((column, col) => {
     data.forEach((row, index) => {
       const key = keyOf(column, index + 1);
       if (!plan.wanted.has(key)) return;
       const value = row[col];
-      if (value === null || value === undefined) {
+      plan.blobKeys.delete(key)
+      if (blobCells?.has(blobKey(index, col))) {
+        plan.values.delete(key);
+        plan.blobKeys.add(key);
+      } else if (value === null || value === undefined) {
         plan.values.delete(key); // 新しい結果が NULL なら、古い値は使わない
       } else {
         plan.values.set(key, String(value));
@@ -71,9 +82,13 @@ export function captureResult(plan: PlaceholderPlan, columns: string[], data: Ce
  * 直前が ' のとき（'%name:1%' のような文字列リテラルの中）は、値の ' を '' にして SQL を壊さないようにする。
  */
 export function resolvePlaceholders(sql: string, plan: PlaceholderPlan): string {
-  if (plan.values.size === 0) return sql;
+  if (plan.values.size === 0 && plan.blobKeys.size === 0) return sql;
   return sql.replace(PLACEHOLDER_RE, (all, field: string, row: string, offset: number, whole: string) => {
-    const value = plan.values.get(keyOf(field, Number(row)));
+    const key = keyOf(field, Number(row));
+    if (plan.blobKeys.has(key)) {
+      throw new Error(`${all} は BLOB の値なので、SQL には埋め込めません（BLOB を別の列へ移すときは、INSERT ... SELECT や UPDATE の副問い合わせで書いてください）`);
+    }
+    const value = plan.values.get(key);
     if (value === undefined) return all;
     return whole[offset - 1] === "'" ? value.replace(/'/g, "''") : value;
   });

@@ -183,3 +183,51 @@ export const findCountStyle: JSX.CSSProperties = {
   color: "#6b7280",
   "white-space": "nowrap",
 };
+
+/** フィルターメニュー（列ヘッダの下に重ねる）。left / top は画面の左上からの px（fixed。グリッドの枠で切れない） */
+export function filterMenuStyle(theme: GridTheme, left: number, top: number, width: number): JSX.CSSProperties {
+  return {
+    position: "fixed",
+    left: `${left}px`,
+    top: `${top}px`,
+    width: `${width}px`,
+    "z-index": "1000",
+    display: "flex",
+    "flex-direction": "column",
+    gap: "6px",
+    padding: "8px",
+    background: "#ffffff",
+    color: theme.textColor,
+    border: `1px solid ${theme.gridLineColor}`,
+    "border-radius": "6px",
+    "box-shadow": "0 4px 14px rgba(0, 0, 0, 0.2)",
+    "font-family": theme.fontFamily,
+    "font-size": "12px",
+    "box-sizing": "border-box",
+  };
+}
+
+/** フィルターメニューの値の一覧（スクロールする枠）。maxHeight は画面の下にはみ出さないように呼び出し側で決める */
+export function filterListStyle(theme: GridTheme, maxHeight = 220): JSX.CSSProperties {
+  return {
+    "max-height": `${maxHeight}px`,
+    "overflow-y": "auto",
+    border: `1px solid ${theme.gridLineColor}`,
+    "border-radius": "4px",
+    padding: "2px 0",
+  };
+}
+
+/** フィルターメニューの一覧の1行（チェックボックス・値・件数） */
+export function filterItemStyle(theme: GridTheme): JSX.CSSProperties {
+  return {
+    display: "flex",
+    "align-items": "center",
+    gap: "6px",
+    padding: "2px 8px",
+    cursor: "pointer",
+    "white-space": "nowrap",
+    color: theme.textColor,
+    "user-select": "none",
+  };
+}

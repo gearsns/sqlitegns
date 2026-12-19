@@ -1,0 +1,26 @@
+/* CSV / TSV インポートダイアログ */
+.import-dlg { max-height: calc(100vh - 280px); overflow-y: auto; font-size: 14px; color: var(--ui-text); }
+.import-file { font-weight: 600; margin-bottom: 12px; word-break: break-all; }
+.import-muted { color: var(--ui-text-secondary); font-weight: normal; }
+.import-error { color: var(--ui-danger); margin-bottom: 8px; }
+.import-grid { display: grid; grid-template-columns: 90px 1fr; gap: 10px 12px; align-items: start; }
+.import-grid > label { padding-top: 5px; color: var(--ui-text-secondary); }
+.import-select { height: 32px; padding: 0 8px; font-size: 14px; border: 1px solid var(--ui-border); border-radius: 6px; background: #fff; max-width: 100%; }
+.import-select:focus { outline: none; border-color: var(--ui-primary); }
+.import-checks, .import-target { display: flex; flex-direction: column; gap: 6px; }
+.import-checks label, .import-target label { display: flex; align-items: center; gap: 6px; padding-top: 0; color: var(--ui-text); cursor: pointer; }
+.import-disabled { color: var(--ui-text-secondary) !important; cursor: not-allowed !important; }
+.import-indent { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 0 0 4px 22px; }
+.import-name { flex: none; width: 260px; border-radius: 6px; }
+.import-preview-title { margin: 16px 0 6px; font-weight: 600; }
+.import-preview { max-height: 240px; overflow: auto; border: 1px solid var(--ui-split); border-radius: 6px; }
+.import-preview table { border-collapse: collapse; font-size: 13px; min-width: 100%; }
+.import-preview th, .import-preview td { padding: 4px 10px; border: 1px solid var(--ui-split); white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.import-preview thead th { position: sticky; background: #fafafa; font-weight: 600; }
+.import-preview thead tr:first-child th { top: 0; z-index: 1; }
+.import-preview .import-map-row th { padding: 4px; }
+.import-preview .import-map-row + tr th { top: 41px; }
+.import-map { width: 100%; min-width: 120px; height: 28px; font-size: 13px; }
+.import-null { background: rgba(0, 0, 0, .03); }
+.import-pad { padding: 16px; }
+.import-note { margin-top: 10px; font-size: 12px; color: var(--ui-text-secondary); }

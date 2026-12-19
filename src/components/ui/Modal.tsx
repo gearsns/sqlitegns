@@ -7,6 +7,13 @@ export interface ModalProps {
   confirmLoading?: boolean
   okText?: string
   cancelText?: string
+  /** ダイアログの幅（既定は 416px） */
+  width?: string
+  okDisabled?: boolean
+  /** true なら、キャンセルボタンを出さない（「閉じる」だけのダイアログ用） */
+  hideCancel?: boolean
+  /** false なら、枠の外をクリックしても閉じない（既定は true） */
+  maskClosable?: boolean
   onOk: () => void
   onCancel: () => void
   children?: JSX.Element
@@ -17,17 +24,19 @@ export function Modal(props: ModalProps) {
   return (
     <Show when={props.open}>
       <Portal>
-        <div class="ui-modal-mask" onClick={() => !props.confirmLoading && props.onCancel()}>
-          <div class="ui-modal" role="dialog" aria-modal="true" onClick={e => e.stopPropagation()}>
+        <div class="ui-modal-mask" onClick={() => !props.confirmLoading && props.maskClosable !== false && props.onCancel()}>
+          <div class="ui-modal" role="dialog" aria-modal="true" style={props.width ? { width: props.width } : undefined} onClick={e => e.stopPropagation()}>
             <div class="ui-modal-title">{props.title}</div>
             <Show when={props.children}>
               <div class="ui-modal-body">{props.children}</div>
             </Show>
             <div class="ui-modal-footer">
-              <button class="ui-btn" onClick={props.onCancel} disabled={props.confirmLoading}>
-                {props.cancelText ?? 'Cancel'}
-              </button>
-              <button class="ui-btn ui-btn-primary" onClick={props.onOk} disabled={props.confirmLoading}>
+              <Show when={!props.hideCancel}>
+                <button class="ui-btn" onClick={props.onCancel} disabled={props.confirmLoading}>
+                  {props.cancelText ?? 'Cancel'}
+                </button>
+              </Show>
+              <button class="ui-btn ui-btn-primary" onClick={props.onOk} disabled={props.confirmLoading || props.okDisabled}>
                 {props.confirmLoading ? '…' : (props.okText ?? 'OK')}
               </button>
             </div>

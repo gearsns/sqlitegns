@@ -9,6 +9,7 @@
  */
 import { clamp } from "../lib/geometry";
 import { isDoubleClick, type ClickPoint } from "../lib/doubleClick";
+import { filterButtonRect, hitFilterButton } from "../lib/filterButton";
 import { SCROLLBAR_SIZE, barDragRatio, type ScrollbarBar } from "../lib/scrollbar";
 import { clampPaneHeight, clampPaneWidth, minPaneSize } from "../lib/split";
 import { hitTreeToggle } from "../lib/tree";
@@ -17,6 +18,7 @@ import type { Actions } from "./actions";
 import type { ChangeRunner } from "./changeRunner";
 import type { GridContext } from "./context";
 import type { Editor } from "./editor";
+import type { FilterMenuController } from "./filterMenu";
 import type { InputOverlay } from "./inputOverlay";
 import type { RowDrag } from "./rowDrag";
 import type { Viewport } from "./viewport";
@@ -34,11 +36,12 @@ export function createPointer(
         changes: ChangeRunner;
         actions: Actions;
         rowDrag: RowDrag;
+        filterMenu: FilterMenuController;
         requestRender: () => void;
     }
 ) {
     const { props, store, els } = ctx;
-    const { viewport, overlay, editor, changes, actions, rowDrag, requestRender } = deps;
+    const { viewport, overlay, editor, changes, actions, rowDrag, filterMenu, requestRender } = deps;
     const { busy } = changes;
 
     let isSelecting = false;
@@ -59,6 +62,15 @@ export function createPointer(
     function overTreeToggle(row: number, col: number, px: number, py: number): boolean {
         if (!store.treeEnabled || col !== store.treeColumn || !store.rowHasChildren(row)) return false;
         return hitTreeToggle(viewport.cellRect(row, col), store.rowLevel(row), store.treeIndent, px, py);
+    }
+
+    /** 座標 (px, py) が、フィルターの ▼ ボタンの上なら、その列。そうでなければ null */
+    function filterButtonColAt(px: number, py: number): number | null {
+        if (!store.filterEnabled || py >= store.headerHeight || px < store.headerWidth) return null;
+        const cell = viewport.hitCell(px, store.headerHeight + 1);
+        if (!cell) return null;
+        const rect = filterButtonRect(viewport.cellRect(0, cell.col).x, store.colWidths[cell.col], store.headerHeight);
+        return hitFilterButton(rect, px, py) ? cell.col : null;
     }
 
     function handlePointerDown(e: PointerEvent) {
@@ -127,6 +139,13 @@ export function createPointer(
 
         // 列ヘッダクリック
         if (py < store.headerHeight && px >= store.headerWidth) {
+            // フィルターの ▼ ボタン: 列は選択せず、その列のメニューを開く
+            const filterCol = filterButtonColAt(px, py);
+            if (filterCol !== null) {
+                filterMenu.open(filterCol);
+                requestRender();
+                return;
+            }
             const cell = viewport.hitCell(px, store.headerHeight + 1);
             if (cell) {
                 store.selectColumn(cell.col, extend);
@@ -303,6 +322,8 @@ export function createPointer(
 
         if (py < store.headerHeight && px >= store.headerWidth && viewport.findColumnBorderNearPx(px) !== null) {
             canvas.style.cursor = "col-resize";
+        } else if (filterButtonColAt(px, py) !== null) {
+            canvas.style.cursor = "pointer";
         } else if (store.treeEnabled && overTreeToggleAt(px, py)) {
             canvas.style.cursor = "pointer";
         } else {
@@ -316,8 +337,24 @@ export function createPointer(
         return !!cell && overTreeToggle(cell.row, cell.col, px, py);
     }
 
+    /** 列ヘッダの右クリック: フィルターが使えるなら、その列のメニューを開く（それ以外はブラウザの既定のメニューのまま） */
+    function handleContextMenu(e: MouseEvent) {
+        if (!store.filterEnabled) return;
+        const rect = els.canvas.getBoundingClientRect();
+        const px = e.clientX - rect.left;
+        const py = e.clientY - rect.top;
+        if (py >= store.headerHeight || px < store.headerWidth) return;
+        const cell = viewport.hitCell(px, store.headerHeight + 1);
+        if (!cell) return;
+        e.preventDefault();
+        if (store.editingCell()) editor.commitEdit(0, 0);
+        filterMenu.open(cell.col);
+        requestRender();
+    }
+
     function handleWheel(e: WheelEvent) {
         e.preventDefault();
+        filterMenu.close(); // メニューの位置は開いたときに決めているので、スクロールしたら閉じる
         // 分割しているときは、ポインタのある pane のスクロールを動かす（横: 左 or 右、縦: 上 or 下）。
         // 同じ軸を共有する pane は同じスクロール量を使うので、動かすと同期して動く
         const rect = els.canvas.getBoundingClientRect();
@@ -348,12 +385,14 @@ export function createPointer(
         window.addEventListener("pointerup", handlePointerUp);
         canvas.addEventListener("pointermove", handleHoverMove);
         canvas.addEventListener("wheel", handleWheel, { passive: false });
+        canvas.addEventListener("contextmenu", handleContextMenu);
         return () => {
             canvas.removeEventListener("pointerdown", handlePointerDown);
             window.removeEventListener("pointermove", handlePointerMove);
             window.removeEventListener("pointerup", handlePointerUp);
             canvas.removeEventListener("pointermove", handleHoverMove);
             canvas.removeEventListener("wheel", handleWheel);
+            canvas.removeEventListener("contextmenu", handleContextMenu);
         };
     }
 

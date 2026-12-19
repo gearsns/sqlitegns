@@ -5,6 +5,7 @@
 //   hash  … # から行末まで（#> は PostgreSQL の演算子なので除く。エディタの色分けと同じ）
 //   keep  … -- の行コメント / /* */ / 文字列リテラル。中の「;」「#」は何もせず、そのまま文に残す
 //   semi  … 文の区切り「;」
+//   word  … BEGIN / END / CASE（CREATE TRIGGER の本文 BEGIN … END の中の「;」を、区切りにしないため）
 // 文字列リテラルの「''」は 1 文字の「'」。1 行の中で閉じたものだけを対象にする（ダブルクォートも同様）。
 // 以前は「'」1 つだけでも文字列の途中として許していたため、同じ行に文字列を含む文を 2 つ書くと、
 // 最初の「'」から行の最後の「'」までが 1 つの文字列になり、間の「;」で分割されなかった。
@@ -14,9 +15,14 @@ const TOKEN_RE = new RegExp(
     String.raw`(?<hash>#(?!>).*)`,
     String.raw`(?<keep>--.*|\/\*[\s\S]*?(?:\*\/|(?![\s\S]))|'(?:''|[^'\n])*'|"(?:""|[^"\n])*")`,
     String.raw`(?<semi>;)`,
+    // CREATE TRIGGER の本文（BEGIN … END）の中の「;」で切らないために、BEGIN / END / CASE を拾う
+    String.raw`(?<word>\b(?:BEGIN|END|CASE)\b)`,
   ].join('|'),
   'gim',
 )
+
+/** CREATE [TEMP] TRIGGER で始まる文か（先頭のコメントは読み飛ばす） */
+const CREATE_TRIGGER_RE = /^(?:\s*(?:--[^\n]*\n|\/\*[\s\S]*?\*\/))*\s*CREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TRIGGER\b/i
 
 /**
  * エディタのテキストを「;」区切りの文に分ける。
@@ -29,14 +35,38 @@ export function splitSql(text: string): string[] {
   let current = ''
   let last = 0
 
+  // CREATE TRIGGER の本文の状態。none: 対象外 / body: BEGIN の中（caseDepth は CASE … END の入れ子） / closed: END を過ぎ、次の「;」で文が終わる
+  let trigger: 'none' | 'body' | 'closed' = 'none'
+  let caseDepth = 0
+
   for (const match of text.matchAll(TOKEN_RE)) {
     current += text.slice(last, match.index)
     last = match.index + match[0].length
-    const { rem, hash, semi } = match.groups!
+    const { rem, hash, semi, word } = match.groups!
 
-    if (semi !== undefined) {
-      statements.push(current)
-      current = ''
+    if (word !== undefined) {
+      const w = word.toUpperCase()
+      if (trigger === 'none') {
+        if (w === 'BEGIN' && CREATE_TRIGGER_RE.test(current)) {
+          trigger = 'body'
+          caseDepth = 0
+        }
+      } else if (trigger === 'body') {
+        if (w === 'CASE') caseDepth++
+        else if (w === 'END') {
+          if (caseDepth > 0) caseDepth--
+          else trigger = 'closed'
+        }
+      }
+      current += match[0]
+    } else if (semi !== undefined) {
+      if (trigger === 'body') {
+        current += match[0]
+      } else {
+        statements.push(current)
+        current = ''
+        trigger = 'none'
+      }
     } else if (rem !== undefined || hash !== undefined) {
       if (current.trim() === '') {
         statements.push(match[0].trim().replace(/[\s;]+$/, ''))

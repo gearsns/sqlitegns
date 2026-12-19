@@ -1,0 +1,77 @@
+/* DB 差分比較ダイアログ */
+.diff-dlg { height: calc(100vh - 300px); min-height: 340px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: var(--ui-text); }
+.diff-muted { color: var(--ui-text-secondary); font-weight: normal; }
+.diff-pad { padding: 12px; }
+.diff-gap { margin-left: 12px; }
+.diff-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.diff-side { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+.diff-role { flex: none; width: 24px; height: 24px; line-height: 24px; text-align: center; font-weight: 700; color: #fff; background: var(--ui-header); border-radius: 4px; }
+.diff-fname { font-weight: 600; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff-busy { padding: 6px 10px; background: #e6f4ff; border: 1px solid #91caff; border-radius: 6px; }
+.diff-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; }
+.diff-empty p { margin: 0; }
+.diff-direction { line-height: 1.6; }
+.diff-body { flex: 1; min-height: 0; display: flex; gap: 12px; }
+.diff-check { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; }
+
+/* 左: テーブル一覧 */
+.diff-tables { flex: none; width: 250px; display: flex; flex-direction: column; border: 1px solid var(--ui-split); border-radius: 6px; min-height: 0; }
+.diff-tables-head { padding: 6px 10px; background: #fafafa; border-bottom: 1px solid var(--ui-split); font-size: 13px; }
+.diff-tables-list { flex: 1; overflow-y: auto; }
+.diff-table-item { display: flex; align-items: flex-start; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--ui-split); cursor: pointer; }
+.diff-table-item:hover { background: var(--ui-bg-hover); }
+.diff-table-item.diff-selected { background: #e6f4ff; }
+.diff-table-item input { margin-top: 3px; }
+.diff-table-main { min-width: 0; flex: 1; }
+.diff-table-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff-table-badges { display: flex; gap: 8px; align-items: center; font-size: 12px; flex-wrap: wrap; }
+.diff-tag { padding: 0 6px; border-radius: 4px; background: #fff7e6; border: 1px solid #ffd591; color: #ad6800; }
+.diff-tag-same { background: #f5f5f5; border-color: #d9d9d9; color: var(--ui-text-secondary); }
+.diff-tag-error { background: #fff1f0; border-color: #ffa39e; color: #cf1322; }
+.diff-n-ins { color: #389e0d; }
+.diff-n-upd { color: #ad8b00; }
+.diff-n-del { color: #cf1322; }
+
+/* 右: 差分 */
+.diff-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.diff-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--ui-split); margin-bottom: 8px; }
+.diff-tabs button { padding: 6px 14px; font-size: 14px; background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer; color: var(--ui-text-secondary); }
+.diff-tabs button.diff-tab-on { color: var(--ui-primary); border-bottom-color: var(--ui-primary); }
+.diff-rows { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.diff-warn { padding: 4px 10px; background: #fffbe6; border: 1px solid #ffe58f; border-radius: 6px; font-size: 13px; }
+.diff-error { padding: 4px 10px; background: #fff1f0; border: 1px solid #ffa39e; border-radius: 6px; color: #cf1322; }
+.diff-keys, .diff-filters { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.diff-f-ins { color: #389e0d; }
+.diff-f-upd { color: #ad8b00; }
+.diff-f-del { color: #cf1322; }
+.diff-grid { flex: 1; min-height: 0; position: relative; border: 1px solid var(--ui-split); border-radius: 6px; overflow: hidden; }
+.diff-grid-inner { position: absolute; inset: 0; }
+
+/* ドラッグ＆ドロップ */
+.diff-dlg { position: relative; }
+.diff-dlg.diff-drop-over { outline: 2px dashed var(--ui-primary); outline-offset: 4px; border-radius: 6px; }
+.diff-drop-hint { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 600; color: var(--ui-primary); background: rgba(230, 244, 255, .88); pointer-events: none; border-radius: 6px; }
+
+/* 差分 SQL */
+.diff-sql { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.diff-sql-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.diff-sql-text { flex: 1; min-height: 120px; width: 100%; box-sizing: border-box; padding: 8px 10px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; border: 1px solid var(--ui-border); border-radius: 6px; resize: none; white-space: pre; overflow: auto; }
+
+/* スキーマ差分 */
+.diff-schema { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.diff-schema-sum { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.diff-schema-list { flex: 1 1 45%; min-height: 80px; overflow-y: auto; border: 1px solid var(--ui-split); border-radius: 6px; }
+.diff-sc-group { border-bottom: 1px solid var(--ui-split); padding: 6px 10px; }
+.diff-sc-group:last-child { border-bottom: 0; }
+.diff-sc-title { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
+.diff-sc-row { display: flex; align-items: baseline; gap: 8px; padding: 1px 0 1px 12px; font-size: 13px; }
+.diff-sc-target { flex: none; min-width: 64px; color: var(--ui-text-secondary); }
+.diff-sc-detail { min-width: 0; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.diff-sc-kind { flex: none; padding: 0 6px; border-radius: 4px; font-size: 12px; border: 1px solid; white-space: nowrap; }
+.diff-sc-onlyA { color: #cf1322; background: #fff1f0; border-color: #ffa39e; }
+.diff-sc-onlyB { color: #389e0d; background: #f6ffed; border-color: #b7eb8f; }
+.diff-sc-diff { color: #ad8b00; background: #fffbe6; border-color: #ffe58f; }
+.diff-tag-schema { background: #f9f0ff; border-color: #d3adf7; color: #531dab; }
+.diff-schema-sql { flex: 1 1 55%; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.diff-schema-note { font-size: 12px; }
+.diff-schema-issues { max-height: 72px; overflow-y: auto; }
