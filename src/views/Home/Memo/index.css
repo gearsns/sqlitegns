@@ -119,3 +119,26 @@
 	word-break: break-all;
 	font-size: 13px;
 }
+
+.memo-text {
+	box-sizing: border-box;
+	width: 100%;
+	margin-bottom: 8px;
+	padding: 6px 10px;
+	font: inherit;
+	font-size: 14px;
+	border: 1px solid var(--ui-border);
+	border-radius: 6px;
+	resize: vertical;
+}
+
+.memo-new {
+	flex: none;
+	padding: 0 10px 10px;
+}
+
+.memo-new-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}

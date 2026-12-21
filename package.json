@@ -1,6 +1,6 @@
 {
   "name": "sqlitegns",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "npx --yes tsx tests/ddl.test.mts && npx --yes tsx tests/split.test.mts && npx --yes tsx tests/vacuum.test.mts && npx --yes tsx tests/schemadiff.test.mts && npx --yes tsx tests/dirty.test.mts && npx --yes tsx tests/blob.test.mts && npx --yes tsx tests/gridlock.test.mts && npx --yes tsx --conditions=browser tests/filter.test.mts"
+    "test": "npx --yes tsx tests/csv.test.mts && npx --yes tsx tests/sqltext.test.mts && npx --yes tsx tests/ddl.test.mts && npx --yes tsx tests/split.test.mts && npx --yes tsx tests/vacuum.test.mts && npx --yes tsx tests/schemadiff.test.mts && npx --yes tsx tests/dirty.test.mts && npx --yes tsx tests/blob.test.mts && npx --yes tsx tests/gridlock.test.mts && npx --yes tsx --conditions=browser tests/filter.test.mts"
   },
   "dependencies": {
     "dexie": "^3.2.7",

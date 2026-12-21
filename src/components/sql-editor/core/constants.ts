@@ -25,8 +25,15 @@ export const FUNCTION_SET = new Set(FUNCTIONS);
 const COMMON_KEYWORDS = words(
   'where and or order group by limit join left on as in not null like between is desc asc having',
 );
+const COMMON_FUNCTIONS = words(
+  'count',
+);
 const keywordPriority = (keyword: string) => {
   const index = COMMON_KEYWORDS.indexOf(keyword);
+  return index < 0 ? 100 : index;
+};
+const functionPriority = (name: string) => {
+  const index = COMMON_FUNCTIONS.indexOf(name);
   return index < 0 ? 100 : index;
 };
 
@@ -43,6 +50,7 @@ export const FUNCTION_ITEMS: CompletionItem[] = FUNCTIONS.map(name => ({
   insert: name.toUpperCase() + '($0)', // $0 = 確定後にカーソルを置く位置
   kind: 'function',
   detail: 'function',
+  priority: functionPriority(name),
 }));
 
 /** スニペット。filterKey は絞り込みに使う文字列。startOnly = 文頭でしか使えない(途中では候補に出さない) */

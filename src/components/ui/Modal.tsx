@@ -33,7 +33,7 @@ export function Modal(props: ModalProps) {
             <div class="ui-modal-footer">
               <Show when={!props.hideCancel}>
                 <button class="ui-btn" onClick={props.onCancel} disabled={props.confirmLoading}>
-                  {props.cancelText ?? 'Cancel'}
+                  {props.cancelText ?? 'キャンセル'}
                 </button>
               </Show>
               <button class="ui-btn ui-btn-primary" onClick={props.onOk} disabled={props.confirmLoading || props.okDisabled}>

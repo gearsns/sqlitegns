@@ -266,6 +266,7 @@ function TableEditor(props: { name: string | null; onClose: () => void; onOpenQu
       confirmLoading={busy()}
       maskClosable={false}
       onOk={apply}
+      cancelText="閉じる"
       onCancel={props.onClose}
     >
       <Show when={!loadError} fallback={<div class="ddl-issue ddl-issue-error">テーブルの定義を読めませんでした。{loadError}</div>}>
@@ -696,6 +697,7 @@ function ViewEditor(props: { name: string | null; onClose: () => void; onOpenQue
       confirmLoading={busy()}
       maskClosable={false}
       onOk={apply}
+      cancelText="閉じる"
       onCancel={props.onClose}
     >
       <div class="ddl-dlg ddl-dlg-view">

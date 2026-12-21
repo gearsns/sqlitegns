@@ -5,7 +5,7 @@ import { Modal } from '../../../components/ui/Modal'
 import { SqlCode } from '../../../components/SqlCode'
 import { message } from '../../../components/ui/toast'
 import { sqlitegns_memo_db, type MemoRecord } from '../../../store/db'
-import { deleteMemo, formatMemoTime, updateMemoNote } from '../../../lib/memo'
+import { deleteMemo, formatMemoTime, saveTextMemo, updateMemoNote } from '../../../lib/memo'
 import './index.css'
 
 /** メモ 1 件ぶん。メモ書き(note)はクリックして、その場で編集する */
@@ -14,6 +14,8 @@ function MemoCard(props: { memo: MemoRecord; onOpenQuery: (sql: string) => void;
   const [draft, setDraft] = createSignal('')
   // Enter / Esc のあとに input が消えて blur が飛んできても、二重に確定しないための印
   let finished = false
+  // SQL が空なら、自由記載のメモ
+  const isText = () => props.memo.sql.length === 0
 
   const startEdit = () => {
     finished = false
@@ -25,14 +27,14 @@ function MemoCard(props: { memo: MemoRecord; onOpenQuery: (sql: string) => void;
     if (finished) return
     finished = true
     setEditing(false)
-    if (save && props.memo.id !== undefined && draft() !== props.memo.note) {
+    if (save && props.memo.id !== undefined && draft() !== props.memo.note && !(isText() && draft().trim() === '')) {
       void updateMemoNote(props.memo.id, draft())
     }
   }
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(props.memo.sql)
+      await navigator.clipboard.writeText(props.memo.sql || props.memo.note)
       message.success('Copied')
     } catch (error) {
       message.error(`Copy failed. ${error}`)
@@ -49,10 +51,12 @@ function MemoCard(props: { memo: MemoRecord; onOpenQuery: (sql: string) => void;
           </span>
         </Show>
         <span class="memo-actions">
-          <button class="ui-btn ui-btn-ghost" title="新しい Query タブで開く" onClick={() => props.onOpenQuery(props.memo.sql)}>
-            <Icon name="console" /> Query
-          </button>
-          <button class="ui-btn" title="SQL をクリップボードへコピー" onClick={() => void copy()}>
+          <Show when={!isText()}>
+            <button class="ui-btn ui-btn-ghost" title="新しい Query タブで開く" onClick={() => props.onOpenQuery(props.memo.sql)}>
+              <Icon name="console" /> Query
+            </button>
+          </Show>
+          <button class="ui-btn" title="クリップボードへコピー" onClick={() => void copy()}>
             <Icon name="copy" /> Copy
           </button>
           <button class="ui-btn ui-btn-danger" title="このメモを削除" onClick={() => props.onDelete(props.memo)}>
@@ -69,6 +73,24 @@ function MemoCard(props: { memo: MemoRecord; onOpenQuery: (sql: string) => void;
           </div>
         }
       >
+        <Show
+          when={!isText()}
+          fallback={
+            <textarea
+              class="memo-text"
+              rows={Math.min(Math.max(props.memo.note.split('\n').length + 1, 4), 16)}
+              value={draft()}
+              ref={el => queueMicrotask(() => el.focus())}
+              onInput={e => setDraft(e.currentTarget.value)}
+              onBlur={() => finishEdit(true)}
+              onKeyDown={e => {
+                if (e.isComposing || e.keyCode === 229) return
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) finishEdit(true)
+                else if (e.key === 'Escape') finishEdit(false)
+              }}
+            />
+          }
+        >
         <input
           class="ui-input memo-note-input"
           value={draft()}
@@ -88,9 +110,12 @@ function MemoCard(props: { memo: MemoRecord; onOpenQuery: (sql: string) => void;
             else if (e.key === 'Escape') finishEdit(false)
           }}
         />
+        </Show>
       </Show>
 
-      <SqlCode sql={props.memo.sql} />
+      <Show when={!isText()}>
+        <SqlCode sql={props.memo.sql} />
+      </Show>
     </div>
   )
 }
@@ -100,6 +125,15 @@ export default function MemoView(props: { onOpenQuery: (sql: string) => void }) 
   const [memos, setMemos] = createSignal<MemoRecord[]>([])
   const [keyword, setKeyword] = createSignal('')
   const [deleteTarget, setDeleteTarget] = createSignal<MemoRecord | undefined>()
+
+  // 新規の自由記載メモ。undefined なら入力欄を閉じている
+  const [newText, setNewText] = createSignal<string | undefined>()
+  const saveNew = async () => {
+    if (await saveTextMemo(newText() ?? '')) {
+      setNewText(undefined)
+      setKeyword('') // 検索中でも、保存したメモが見えるようにする
+    }
+  }
 
   onMount(() => {
     const subscription = liveQuery(() => sqlitegns_memo_db.memos.orderBy('createdAt').reverse().toArray()).subscribe({
@@ -127,12 +161,35 @@ export default function MemoView(props: { onOpenQuery: (sql: string) => void }) 
       <div class="memo-toolbar">
         <input class="ui-input memo-search" placeholder="Search (SQL / メモ書き / DB 名)" value={keyword()} onInput={e => setKeyword(e.currentTarget.value)} />
         <span class="memo-count">{keyword().trim() ? `${filtered().length} / ${memos().length}` : memos().length} memos</span>
+        <button class="ui-btn ui-btn-primary" disabled={newText() !== undefined} onClick={() => setNewText('')}>
+          新規メモ
+        </button>
       </div>
+
+      <Show when={newText() !== undefined}>
+        <div class="memo-new">
+          <textarea
+            class="memo-text"
+            rows={5}
+            placeholder="自由に書けます (Ctrl / ⌘ + Enter で保存)"
+            value={newText() ?? ''}
+            ref={el => queueMicrotask(() => el.focus())}
+            onInput={e => setNewText(e.currentTarget.value)}
+            onKeyDown={e => {
+              if (!e.isComposing && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void saveNew()
+            }}
+          />
+          <div class="memo-new-actions">
+            <button class="ui-btn" onClick={() => setNewText(undefined)}>キャンセル</button>
+            <button class="ui-btn ui-btn-primary" disabled={!newText()?.trim()} onClick={() => void saveNew()}>保存</button>
+          </div>
+        </div>
+      </Show>
 
       <div class="memo-list">
         <Show
           when={filtered().length > 0}
-          fallback={<div class="memo-empty">{memos().length === 0 ? 'メモはまだありません。Query タブの「Memo」ボタンで、SQL をここに保存できます。' : '一致するメモがありません。'}</div>}
+          fallback={<div class="memo-empty">{memos().length === 0 ? 'メモはまだありません。「新規メモ」で自由に書けます。SQL は Query タブの「Memo」ボタンで保存できます。' : '一致するメモがありません。'}</div>}
         >
           <For each={filtered()}>{memo => <MemoCard memo={memo} onOpenQuery={props.onOpenQuery} onDelete={setDeleteTarget} />}</For>
         </Show>

@@ -1,0 +1,17 @@
+import { decodeBytes, detectDelimiter, inferTypes, makeColumnNames, parseCsv, stripBom } from '../src/lib/csv'
+let f=0; const eq=(a:any,b:any,m:string)=>{ if(JSON.stringify(a)!==JSON.stringify(b)){f++;console.log('✗',m,JSON.stringify(a))}else console.log('✓',m)}
+const p=(s:string)=>parseCsv(s,{delimiter:','})
+eq(p('a,b\r\n1,2\n'),[['a','b'],['1','2']],'CRLF / LF と末尾の改行')
+eq(p('"a,1","b\nc","d""e"'),[['a,1','b\nc','d"e']],'「"」で囲んだ区切り文字・改行・""')
+eq(p('a\n\n""\n'),[['a'],['']],'空行は捨て、"" の行は残す')
+eq(parseCsv('1\n2\n3',{delimiter:',',maxRows:2}),[['1'],['2']],'maxRows で止める')
+eq(detectDelimiter('a;b;c\n1;2;3'),';','区切り文字: セミコロン')
+eq(detectDelimiter('a\tb\n"1,5"\t2'),'\t','区切り文字: タブ')
+eq(stripBom('\uFEFFa'),'a','BOM を除く')
+eq(decodeBytes(new Uint8Array([0x82,0xa0]),'auto'),{text:'あ',encoding:'shift_jis'},'UTF-8 でなければ Shift_JIS')
+eq(decodeBytes(new TextEncoder().encode('あ'),'auto'),{text:'あ',encoding:'utf-8'},'UTF-8')
+eq(makeColumnNames(['id','','ID'],3),['id','column_2','ID_2'],'空欄と重複の列名')
+eq(inferTypes([['1','1.5','007','x'],['2','2','1','1']],4,true),['INTEGER','REAL','TEXT','TEXT'],'型の推定')
+eq(inferTypes([['1'],['']],1,true),['INTEGER'],'空欄を NULL にするなら数値のまま')
+eq(inferTypes([['1'],['']],1,false),['TEXT'],'空欄を空文字にするなら TEXT')
+process.exit(f?1:0)

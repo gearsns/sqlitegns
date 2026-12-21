@@ -35,6 +35,19 @@ export async function deleteMemo(id: number): Promise<void> {
   }
 }
 
+/** SQL の無い、自由記載のメモを保存する（sql が空のレコード）。保存できたら true */
+export async function saveTextMemo(note: string): Promise<boolean> {
+  if (note.trim().length === 0) return false
+  try {
+    await sqlitegns_memo_db.memos.add({ sql: '', note, createdAt: Date.now() })
+    message.success('Saved to Memo')
+    return true
+  } catch (error) {
+    message.error(`Memo save failed. ${error}`)
+    return false
+  }
+}
+
 /** "2026-12-07 09:05" 形式（ローカル時刻） */
 export function formatMemoTime(timestamp: number): string {
   const d = new Date(timestamp)
