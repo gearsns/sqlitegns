@@ -618,6 +618,7 @@ COMMIT;
 ## 10. 補足
 
 - 公開版: https://gearsns.github.io/sqlitegns/index.html
+- ソース：https://github.com/gearsns/sqlitegns
 - 自分の環境で動かすには、Node.js 20 以上と pnpm が必要です。\
   npm と yarn は preinstall で拒否されます。
 
