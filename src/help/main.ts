@@ -3,13 +3,21 @@ import { Marked } from 'marked'
 import manual from '../../docs/manual.md?raw'
 import './help.css'
 
+// docs/images の画像もビルドに含める。manual.md には `images/xxx.png` と書く（GitHub 上でもそのまま表示される）
+const images = import.meta.glob<string>('../../docs/images/*.{png,gif}', { eager: true, query: '?url', import: 'default' })
+
 const marked = new Marked({ gfm: true })
 
-const slug = (text: string) => text.trim().replace(/\s+/g, '-')
+// GitHub と同じ規則にして、manual.md 内のリンクがどちらでも飛べるようにする
+const slug = (text: string) => text.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, '').replace(/ /g, '-')
 
 const html = marked.parse(manual, { async: false }) as string
 const content = document.getElementById('content')!
 content.innerHTML = html
+content.querySelectorAll('img').forEach(img => {
+  const url = images[`../../docs/${img.getAttribute('src')}`]
+  if (url) img.src = url
+})
 
 // 見出しに id を付け、h2 だけ目次にする
 const toc = document.getElementById('toc')!
