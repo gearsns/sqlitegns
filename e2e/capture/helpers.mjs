@@ -9,7 +9,7 @@ export const OUT = fileURLToPath(new URL('../../docs/images/', import.meta.url))
 mkdirSync(OUT, { recursive: true })
 
 // ---------------------------------------------------------------- 操作
-const SAMPLE_SQL = `create table products(id integer primary key, name text, category text, price integer, stock integer);
+export const SAMPLE_SQL = `create table products(id integer primary key, name text, category text, price integer, stock integer);
 insert into products(name, category, price, stock) values
  ('ボールペン', '文具', 120, 340), ('ノート A4', '文具', 180, 215), ('マグカップ', '雑貨', 980, 42),
  ('トートバッグ', '雑貨', 1500, 18), ('USB ケーブル', '家電', 650, 77), ('デスクライト', '家電', 3200, 9);
